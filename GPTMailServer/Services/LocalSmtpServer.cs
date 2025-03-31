@@ -6,6 +6,7 @@ namespace GPTMailServer.Services
 {
     public class LocalSmtpServer 
     {
+        // comment added 
         private readonly int _port = 25; // Default SMTP port (must be open!)
         private TcpListener? _listener;
         private readonly ReceiveMailValidation _rvalid;
@@ -45,7 +46,7 @@ namespace GPTMailServer.Services
 
             string? from = null;
             List<string> recipients = new();
-            StringBuilder dataBuilder = new();
+            StringBuilder dataBuilder = new(); 
 
             while (true)
             {
