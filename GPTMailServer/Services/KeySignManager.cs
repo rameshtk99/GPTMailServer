@@ -23,7 +23,7 @@ namespace GPTMailServer.Services
             var DkimEnable = _configuration["SMTP:DKIMEnabled"]; // Fetch DKIM enable flag from the correct section
             var domain = dkimDomain; // Use the DKIM domain
 
-            if (DkimEnable != "true")
+            if (DkimEnable != "True")
             {
                 return message;
             }
