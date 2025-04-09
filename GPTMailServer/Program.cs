@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using MimeKit.Cryptography;
 using System.Threading.Tasks;
 
 namespace GPTMailServer
@@ -29,6 +30,8 @@ namespace GPTMailServer
             builder.Services.AddScoped<SendMail>();
             builder.Services.AddScoped<MailDataValidation>();
             builder.Services.AddScoped<ReceiveMailValidation>();
+            builder.Services.AddScoped<KeySignManager>();
+
             builder.Services.AddHostedService<SmtpServerBackgroundService>();
 
             builder.Services.AddSingleton<LocalSmtpServer>(sp =>

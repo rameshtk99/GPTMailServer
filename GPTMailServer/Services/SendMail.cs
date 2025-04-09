@@ -12,12 +12,13 @@ namespace GPTMailServer.Services
 {
     public class SendMail
     {
-        private readonly IConfiguration _configuration;
+       
         private readonly ILogger<SendMail> _logger;
-        public SendMail(IConfiguration configuration, ILogger<SendMail> logger )
+        private readonly KeySignManager _keySignManager;
+        public SendMail( ILogger<SendMail> logger, KeySignManager keySignManager)
         {
-            _configuration = configuration;
             _logger = logger;
+            _keySignManager = keySignManager;
         }
 
         public async Task<DataResult<EmailRequest>> SendEmailAsync(EmailRequest emailRequest)
@@ -287,6 +288,16 @@ namespace GPTMailServer.Services
 
             var message = ParseMimeMessage(senderName, senderEmail, recipientList, ccList, rawMessage);
 
+
+            // Add DKIM signature
+            var signedMessage = _keySignManager.SignMessageWithDkim(message);
+            if (signedMessage.Result == null)
+            {
+                errorMessages.AppendLine($"Failed to sign the message.");
+                //allEmailsSent = false;
+                return;
+            }
+
             // NOTE: Do NOT add Bcc recipients to the headers if you want to hide them.
 
             foreach (var domainGroup in allRecipients)
@@ -319,12 +330,23 @@ namespace GPTMailServer.Services
                             {
                                 var envelopeRecipient = new MailboxAddress("", recipient.Mailbox.Address);
 
+                             // send email without signing
+                                //await smtpClient.SendAsync(
+                                //message, // MIME message with headers only showing To/Cc 
+                                //new MailboxAddress(senderName, senderEmail), // Envelope sender
+                                //new List<MailboxAddress> { envelopeRecipient }, // Envelope recipients (RCPT TO)
+                                //CancellationToken.None
+                                // With this corrected line:
+
+                             // Send the signed message
                                 await smtpClient.SendAsync(
-                                message, // MIME message with headers only showing To/Cc
-                                new MailboxAddress(senderName, senderEmail), // Envelope sender
-                                new List<MailboxAddress> { envelopeRecipient }, // Envelope recipients (RCPT TO)
-                                CancellationToken.None
-                            );
+                                    FormatOptions.Default, // Specify the format options
+                                    signedMessage.Result,  // Use the result of the Task<MimeMessage>
+                                    new MailboxAddress(senderName, senderEmail), // Envelope sender
+                                    new List<MailboxAddress> { envelopeRecipient }, // Envelope recipients (RCPT TO)
+                                    CancellationToken.None
+                                );
+
 
                                 Console.WriteLine($"Email sent to {envelopeRecipient} via {mxRecord}");
 

@@ -6,7 +6,7 @@ namespace GPTMailServer.Services
 {
     public class ReceiveMailValidation
     {
-        // ===============================< SPF Checking start >===================================================================
+        // ===============================< SPF or domain Checking  start  >===================================================================
 
         public async Task<bool> ValidateSPF(string senderDomain, string clientIP)
         {
@@ -197,8 +197,6 @@ namespace GPTMailServer.Services
                 return string.Empty;
             }
         }
-
-
 
         public enum SpfQualifier
         {
