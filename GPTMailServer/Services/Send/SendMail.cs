@@ -8,7 +8,7 @@ using System.Text;
 using System.Data;
 
 
-namespace GPTMailServer.Services
+namespace GPTMailServer.Services.Send
 {
     public class SendMail
     {
@@ -165,7 +165,7 @@ namespace GPTMailServer.Services
                         var mxRecord = await GetMxRecordAsync(domain);
                         if (mxRecord != null)
                         {
-                            using (var smtpClient = new MailKit.Net.Smtp.SmtpClient())
+                            using (var smtpClient = new SmtpClient())
                             {
                                 if (await ConnectWithRetryAsync(smtpClient, mxRecord))
                                 {
@@ -315,7 +315,7 @@ namespace GPTMailServer.Services
                         continue;
                     }
 
-                    using (var smtpClient = new MailKit.Net.Smtp.SmtpClient())
+                    using (var smtpClient = new SmtpClient())
                     {
                         if (!await ConnectWithRetryAsync(smtpClient, mxRecord))
                         {
@@ -379,22 +379,22 @@ namespace GPTMailServer.Services
 
 
         //required private methods
-        private SmtpServer.Protocol.SmtpReplyCode MapSmtpStatusCode(MailKit.Net.Smtp.SmtpStatusCode statusCode)
+        private SmtpServer.Protocol.SmtpReplyCode MapSmtpStatusCode(SmtpStatusCode statusCode)
         {
             // Map MailKit's SmtpStatusCode to SmtpServer's SmtpReplyCode
             switch (statusCode)
             {
-                case MailKit.Net.Smtp.SmtpStatusCode.ServiceReady:
+                case SmtpStatusCode.ServiceReady:
                     return SmtpServer.Protocol.SmtpReplyCode.ServiceReady;
-                case MailKit.Net.Smtp.SmtpStatusCode.Ok:
+                case SmtpStatusCode.Ok:
                     return SmtpServer.Protocol.SmtpReplyCode.Ok;
-                case MailKit.Net.Smtp.SmtpStatusCode.SyntaxError:
+                case SmtpStatusCode.SyntaxError:
                     return SmtpServer.Protocol.SmtpReplyCode.SyntaxError;
-                case MailKit.Net.Smtp.SmtpStatusCode.CommandNotImplemented:
+                case SmtpStatusCode.CommandNotImplemented:
                     return SmtpServer.Protocol.SmtpReplyCode.CommandNotImplemented;
-                case MailKit.Net.Smtp.SmtpStatusCode.MailboxUnavailable:
+                case SmtpStatusCode.MailboxUnavailable:
                     return SmtpServer.Protocol.SmtpReplyCode.MailboxUnavailable;
-                case MailKit.Net.Smtp.SmtpStatusCode.TransactionFailed:
+                case SmtpStatusCode.TransactionFailed:
                     return SmtpServer.Protocol.SmtpReplyCode.TransactionFailed;
                 default:
                     return SmtpServer.Protocol.SmtpReplyCode.TransactionFailed; // Default fallback
@@ -626,7 +626,7 @@ namespace GPTMailServer.Services
 
                         if (mxRecord != null)
                         {
-                            using (var smtpClient = new MailKit.Net.Smtp.SmtpClient())
+                            using (var smtpClient = new SmtpClient())
                             {
                                 if (await ConnectWithRetryAsync(smtpClient, mxRecord))
                                 {
@@ -685,7 +685,7 @@ namespace GPTMailServer.Services
 
                         if (mxRecord != null)
                         {
-                            using (var smtpClient = new MailKit.Net.Smtp.SmtpClient())
+                            using (var smtpClient = new SmtpClient())
                             {
                                 if (await ConnectWithRetryAsync(smtpClient, mxRecord))
                                 {

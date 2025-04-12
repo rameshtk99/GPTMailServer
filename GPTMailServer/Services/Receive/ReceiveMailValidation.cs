@@ -2,7 +2,7 @@
 using System.Net.Sockets;
 using DnsClient;
 
-namespace GPTMailServer.Services
+namespace GPTMailServer.Services.Receive
 {
     public class ReceiveMailValidation
     {
@@ -149,7 +149,7 @@ namespace GPTMailServer.Services
             {
                 var parts = ipCidr.Split('/');
                 var ip = IPAddress.Parse(parts[0]);
-                var prefixLength = parts.Length > 1 ? int.Parse(parts[1]) : (ip.AddressFamily == AddressFamily.InterNetwork ? 32 : 128);
+                var prefixLength = parts.Length > 1 ? int.Parse(parts[1]) : ip.AddressFamily == AddressFamily.InterNetwork ? 32 : 128;
 
                 byte[] ipBytes = ip.GetAddressBytes();
                 byte[] clientBytes = IPAddress.Parse(clientIP).GetAddressBytes();
@@ -157,7 +157,7 @@ namespace GPTMailServer.Services
                 if (ipBytes.Length != clientBytes.Length)
                     return false;
 
-                int mask = unchecked((int)(0xFFFFFFFF << (32 - prefixLength)));
+                int mask = unchecked((int)(0xFFFFFFFF << 32 - prefixLength));
                 return (BitConverter.ToInt32(ipBytes.Reverse().ToArray(), 0) & mask) ==
                        (BitConverter.ToInt32(clientBytes.Reverse().ToArray(), 0) & mask);
             }

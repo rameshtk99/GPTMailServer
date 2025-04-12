@@ -4,7 +4,7 @@ using static GPTMailServer.Models.Helper;
 
 
 
-namespace GPTMailServer.Services
+namespace GPTMailServer.Services.Send
 {
     public class MailDataValidation
     {

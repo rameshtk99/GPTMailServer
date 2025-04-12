@@ -1,0 +1,16 @@
+﻿@{
+    var isLoggedIn = Context.Session.GetString("UserEmail") != null;
+    var userName = Context.Session.GetString("UserName");
+}
+
+<div class="d-flex align-items-center gap-2">
+    @if (!isLoggedIn)
+    {
+        <a asp-controller="Account" asp-action="Login" class="nav-link text-dark">Login</a>
+    }
+    else
+    {
+        <span class="text-muted">Hello, <strong>@userName</strong></span>
+        <a asp-controller="Account" asp-action="Logout" class="nav-link text-dark">Logout</a>
+    }
+</div>

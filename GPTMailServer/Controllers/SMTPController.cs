@@ -1,9 +1,9 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Text;
 using GPTMailServer.Models;
-using GPTMailServer.Services;
+using GPTMailServer.Services.Send;
 using Microsoft.AspNetCore.Mvc;
- 
+
 
 namespace GPTMailServer.Controllers
 {

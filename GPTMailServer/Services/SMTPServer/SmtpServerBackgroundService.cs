@@ -1,6 +1,6 @@
 ﻿using Microsoft.Extensions.Hosting;
 
-namespace GPTMailServer.Services
+namespace GPTMailServer.Services.SMTPServer
 {
     public class SmtpServerBackgroundService : BackgroundService
     {

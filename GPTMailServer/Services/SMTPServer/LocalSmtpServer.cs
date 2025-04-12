@@ -1,8 +1,9 @@
 ﻿using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using GPTMailServer.Services.Receive;
 
-namespace GPTMailServer.Services
+namespace GPTMailServer.Services.SMTPServer
 {
     public class LocalSmtpServer 
     {
