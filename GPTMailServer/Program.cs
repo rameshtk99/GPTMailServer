@@ -1,19 +1,12 @@
-﻿using GPTMailServer.Controllers;
-using GPTMailServer.Data;
-using GPTMailServer.Models.ViewModel;
+﻿using GPTMailServer.Data;
+using GPTMailServer.Data.Repo;
+using GPTMailServer.Services;
+using GPTMailServer.Services.Account;
 using GPTMailServer.Services.Receive;
 using GPTMailServer.Services.Send;
 using GPTMailServer.Services.SMTPServer;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using MimeKit.Cryptography;
-using System.Threading.Tasks;
-using static GPTMailServer.Models.MailDbModel;
 
 namespace GPTMailServer
 {
@@ -23,22 +16,28 @@ namespace GPTMailServer
         {
             var builder = WebApplication.CreateBuilder(args);
 
-
-            // Add services to the container.
+            // Add services to the container
             builder.Services.AddRazorPages();
             builder.Services.AddControllersWithViews();
             builder.Services.AddControllers();
+
+            // Register application services
             builder.Services.AddScoped<SendMail>();
             builder.Services.AddScoped<MailDataValidation>();
             builder.Services.AddScoped<ReceiveMailValidation>();
             builder.Services.AddScoped<KeySignManager>();
-            builder.Services.AddSession();
+            builder.Services.AddScoped<AccountService>();
+            builder.Services.AddScoped<AccountDB>();
+            builder.Services.AddScoped<Encryption>();
 
+            // Add SMTP background service
             builder.Services.AddHostedService<SmtpServerBackgroundService>();
 
-            builder.Services.AddSingleton<LocalSmtpServer>(sp =>
+            // Fix: Create LocalSmtpServer with a factory that gets services from the right scope
+            builder.Services.AddSingleton<LocalSmtpServer>(provider =>
             {
-                var receiveMailValidation = sp.CreateScope().ServiceProvider.GetRequiredService<ReceiveMailValidation>();
+                using var scope = provider.CreateScope();
+                var receiveMailValidation = scope.ServiceProvider.GetRequiredService<ReceiveMailValidation>();
                 return new LocalSmtpServer(receiveMailValidation);
             });
 
@@ -54,8 +53,21 @@ namespace GPTMailServer
                 Console.WriteLine($"Failed to connect to the database: {ex.Message}");
             }
 
+            builder.Services.AddSession(options =>
+            {
+                options.IdleTimeout = TimeSpan.FromMinutes(15);
+                options.Cookie.HttpOnly = true;
+                options.Cookie.IsEssential = true;
+            });
 
-
+            builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+                .AddCookie(options =>
+                {
+                    options.ExpireTimeSpan = TimeSpan.FromMinutes(15);
+                    options.SlidingExpiration = true;
+                    options.LoginPath = "/Account/Login";
+                    options.AccessDeniedPath = "/Account/AccessDenied";
+                });
 
             var app = builder.Build();
 
@@ -66,21 +78,20 @@ namespace GPTMailServer
                 app.UseHsts();
             }
 
-            
-            app.MapRazorPages();
             app.UseHttpsRedirection();
             app.UseStaticFiles();
             app.UseRouting();
+            app.UseAuthentication();
             app.UseAuthorization();
             app.UseSession();
 
+            app.MapRazorPages();
+            app.MapControllers();
             app.MapControllerRoute(
                 name: "default",
                 pattern: "{controller=Home}/{action=Index}/{id?}");
 
-            // Run the application
             await app.RunAsync();
         }
     }
-
 }

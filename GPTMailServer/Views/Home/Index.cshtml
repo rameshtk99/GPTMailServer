@@ -1,8 +1,126 @@
-﻿@{
+﻿@* @{  @model List<GPTMailServer.Models.ViewModel.AccountViewModel.InboxViewModel>
     ViewData["Title"] = "Home Page";
 }
 
 <div class="text-center">
     <h1 class="display-4">Welcome to Mail Server</h1>
-    @* <p>Learn about <a href="https://learn.microsoft.com/aspnet/core">building Web apps with ASP.NET Core</a>.</p> *@
+    @* <p>Learn about <a href="https://learn.microsoft.com/aspnet/core">building Web apps with ASP.NET Core</a>.</p> 
 </div>
+ *@
+
+
+@model List<GPTMailServer.Models.ViewModel.AccountViewModel.InboxViewModel>
+
+<div class="gmail-content">
+    <!-- Toolbar - Only show if we have emails or are loading -->
+    @if (Model != null)
+    {
+        <div class="d-flex align-items-center p-2 border-bottom gmail-toolbar bg-light">
+            <div class="form-check me-3">
+                <input class="form-check-input" type="checkbox" id="select-all" @(Model.Count == 0 ? "disabled" : "")>
+            </div>
+            <button class="btn btn-link text-dark me-2" title="Refresh">
+                <i class="bi bi-arrow-clockwise"></i>
+            </button>
+            <div class="dropdown me-2">
+                <button class="btn btn-link text-dark dropdown-toggle" type="button" id="labelDropdown" data-bs-toggle="dropdown" @(Model.Count == 0 ? "disabled" : "")>
+                    <i class="bi bi-tag"></i>
+                </button>
+                <ul class="dropdown-menu" aria-labelledby="labelDropdown">
+                    <li><a class="dropdown-item" href="#">Important</a></li>
+                    <li><a class="dropdown-item" href="#">Work</a></li>
+                    <li><a class="dropdown-item" href="#">Personal</a></li>
+                </ul>
+            </div>
+            <button class="btn btn-link text-dark me-2" title="Delete" @(Model.Count == 0 ? "disabled" : "")>
+                <i class="bi bi-trash"></i>
+            </button>
+            <div class="ms-auto d-flex align-items-center">
+                <span class="text-muted small me-3">
+                    @(Model.Count == 0 ? "No messages" : $"{Model.Count} message{(Model.Count != 1 ? "s" : "")}")
+                </span>
+                <button class="btn btn-link text-dark" title="Previous" disabled>
+                    <i class="bi bi-chevron-left"></i>
+                </button>
+                <button class="btn btn-link text-dark" title="Next" @(Model.Count == 0 ? "disabled" : "")>
+                    <i class="bi bi-chevron-right"></i>
+                </button>
+            </div>
+        </div>
+    }
+
+    <!-- Email List or Empty State -->
+    <div class="email-list">
+        @if (Model == null || Model.Count == 0)
+        {
+            <div class="empty-inbox text-center py-5">
+                <div class="empty-icon mb-3">
+                    <i class="bi bi-envelope-open" style="font-size: 3rem; color: #dadce0;"></i>
+                </div>
+                <h5 class="text-muted">No messages in your inbox</h5>
+                <p class="text-muted">When you receive emails, they'll appear here</p>
+                <button class="btn btn-primary mt-3">
+                    <i class="bi bi-plus-lg me-2"></i>Compose New Email
+                </button>
+            </div>
+        }
+        else
+        {
+            foreach (var email in Model.OrderByDescending(e => e.ReceivedAt))
+            {
+                <div class="email-item @(email.IsRead ? "read" : "unread") position-relative" data-email-id="@email.InboxId">
+                    <div class="d-flex align-items-center p-2 border-bottom email-item-content">
+                        <div class="form-check me-3">
+                            <input class="form-check-input email-checkbox" type="checkbox" value="@email.InboxId">
+                        </div>
+                        <div class="me-3">
+                            <i class="bi @(email.IsStarred ? "bi-star-fill text-warning" : "bi-star text-muted") star-toggle"
+                               data-email-id="@email.InboxId"
+                               data-is-starred="@email.IsStarred.ToString().ToLower()"></i>
+                        </div>
+                        <div class="email-sender me-3" title="@email.SenderEmail">
+                            @(!string.IsNullOrEmpty(email.SenderName) ? email.SenderName : email.SenderEmail)
+                        </div>
+                        <div class="flex-grow-1">
+                            <div class="d-flex align-items-center">
+                                <div class="email-subject me-2 fw-bold">@email.Subject</div>
+                                <div class="email-preview text-muted text-truncate">- @email.BodySnippet</div>
+                                @if (email.HasAttachments)
+                                {
+                                    <i class="bi bi-paperclip ms-2 text-muted"></i>
+                                }
+                            </div>
+                        </div>
+                        <div class="email-time text-muted ms-3" title="@email.ReceivedAt.ToString("f")">
+                            @GetFormattedTime(email.ReceivedAt)
+                        </div>
+                    </div>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@functions {
+    string GetFormattedTime(DateTime receivedAt)
+    {
+        var timeDiff = DateTime.Now - receivedAt;
+
+        if (receivedAt.Date == DateTime.Today)
+        {
+            return receivedAt.ToString("h:mm tt");
+        }
+        else if (timeDiff.TotalDays < 7)
+        {
+            return receivedAt.ToString("ddd");
+        }
+        else if (receivedAt.Year == DateTime.Now.Year)
+        {
+            return receivedAt.ToString("MMM d");
+        }
+        else
+        {
+            return receivedAt.ToString("MM/dd/yy");
+        }
+    }
+}

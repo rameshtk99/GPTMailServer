@@ -1,22 +1,78 @@
+/* Base styles from your original CSS */
 html {
-  font-size: 14px;
+    font-size: 14px;
+    position: relative;
+    min-height: 100%;
 }
 
 @media (min-width: 768px) {
-  html {
-    font-size: 16px;
-  }
+    html {
+        font-size: 16px;
+    }
 }
 
-.btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
+.btn:focus, .btn:active:focus, .btn-link.nav-link:focus,
+.form-control:focus, .form-check-input:focus {
+    box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
 }
 
-html {
-  position: relative;
-  min-height: 100%;
-}
-
+/* Modified body style for Gmail layout */
 body {
-  margin-bottom: 60px;
+    margin: 0; /* Removed the bottom margin for Gmail layout */
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
 }
+
+/* Gmail-style layout additions */
+.gmail-container {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.gmail-header {
+    height: 64px;
+    box-shadow: 0 1px 2px 0 rgba(60,64,67,.3), 0 2px 6px 2px rgba(60,64,67,.15);
+    z-index: 100;
+    background: white;
+}
+
+.gmail-sidebar {
+    width: 250px;
+    background: #f8f9fa;
+    border-right: 1px solid #e0e0e0;
+    overflow-y: auto;
+}
+
+.gmail-main {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px;
+    background: #fff;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+    .gmail-sidebar {
+        width: 100%;
+        height: auto;
+        border-right: none;
+        border-bottom: 1px solid #e0e0e0;
+    }
+
+    .col-12.d-flex {
+        flex-direction: column;
+    }
+}
+
+/* Preserving your footer style */
+.footer {
+    position: relative; /* Changed from absolute to relative */
+    width: 100%;
+    white-space: nowrap;
+    line-height: 60px;
+    background: white;
+    border-top: 1px solid #e0e0e0;
+}
+

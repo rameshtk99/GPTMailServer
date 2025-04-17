@@ -1,10 +1,14 @@
 CREATE TABLE IF NOT EXISTS MailUser (
     MailUserId bigserial PRIMARY KEY,
     FullName varchar(255) NOT NULL,
+    Gender varchar(1) not null,
+    DateOfBirth date not null,
+    MobileNo numeric not null,
+    RecoveryEmail varchar(100),
     EmailAddress varchar(100) NOT NULL UNIQUE,
     PasswordHash text NOT NULL,
-	Salt varchar(255) NOT NULL,
-    CreatedAt timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    Salt varchar(255) NOT NULL,
+    CreatedAt timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
     IsActive boolean NOT NULL DEFAULT true,
     IsDelete boolean NOT NULL DEFAULT false
 );
@@ -13,7 +17,7 @@ CREATE INDEX IF NOT EXISTS idx_MailUser_Id on MailUser(MailUserId);
 Create table if not exists DomainList (
 	DomainListId bigserial Primary Key,
 	DomainName varchar(100) not null unique,
-	CreatedAt timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	CreatedAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
 	IsActive boolean not null default true,
 	IsDelete boolean not null default false
 );

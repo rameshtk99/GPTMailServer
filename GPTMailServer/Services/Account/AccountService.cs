@@ -1,0 +1,70 @@
+﻿using GPTMailServer.Data.Repo;
+using static GPTMailServer.Models.Helper;
+using static GPTMailServer.Models.MailDbModel;
+using static GPTMailServer.Models.ViewModel.AccountViewModel;
+
+namespace GPTMailServer.Services.Account
+{
+    public class AccountService
+    {
+        private readonly AccountDB _accountDB;
+        private readonly Encryption _encryption;
+        public AccountService(AccountDB accountDB, Encryption encryption)
+        {
+            _accountDB = accountDB;
+            _encryption = encryption;
+        }
+        public async Task<DataResult> CreateMailUser(RegisterViewModel email)
+        {
+            //Convert model RegisterViewModel to MailUser
+            DataResult result = new DataResult();
+            var Salt = Guid.NewGuid().ToString();
+            var mailuser = new MailUser
+            {
+                fullname = email.FullName,
+                gender = email.Gender,
+                dateofbirth = email.DateOfBirth,
+                mobileno = email.MobileNo,
+                recoveryemail = null,
+                emailaddress = email.EmailAddress,
+                salt = Salt,
+                passwordhash = _encryption.HashPassword(email.PasswordHash, Salt),
+                isactive = true,
+                isdelete = false
+            };
+            
+            result = await _accountDB.CreateMailUser(mailuser);
+            return result;
+        }
+
+        public async Task<DataResult<dynamic>> Login(User email)
+        { 
+            dynamic result = new DataResult<dynamic>();
+            var mailUserResult = await _accountDB.GetMailUser(email.EmailAddress, email.Password);
+            if (!mailUserResult.IsSuccess)
+            {
+                result.IsSuccess = false;
+                result.Message = mailUserResult.Message;
+                return result;
+            }
+
+            return mailUserResult;
+        }
+
+        public async Task<long> GetMailUserId(string email)
+        {
+            var result = await _accountDB.GetUserData(email);
+            if (result.MailUserId == null)
+            {
+                return 0;
+            }
+            var mailUserId = result.MailUserId;
+            return (long)mailUserId;
+        }
+        public async Task<List<InboxViewModel>> GetInbox(long mailUserId)
+        {
+            var result = await _accountDB.GetInbox(mailUserId);
+            return result;
+        }
+    }
+}

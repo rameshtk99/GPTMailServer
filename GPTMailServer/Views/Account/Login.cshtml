@@ -24,6 +24,11 @@
                                     @* <p>Please login to your account</p> *@
                                     <div class="d-flex justify-content-center">
                                         <div data-mdb-input-init class="form-outline mb-2" style="width: 70%;">
+                                            <span asp-validation-for="ErrorMessage" class="text-danger"></span>
+                                        </div>
+                                    </div>
+                                    <div class="d-flex justify-content-center">
+                                        <div data-mdb-input-init class="form-outline mb-2" style="width: 70%;">
                                             <input asp-for="EmailAddress" class="form-control" placeholder="Email address" />
                                             <span asp-validation-for="EmailAddress" class="text-danger"></span>
                                         </div>

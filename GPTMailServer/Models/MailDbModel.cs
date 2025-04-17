@@ -1,4 +1,7 @@
-﻿using System.ComponentModel.DataAnnotations;
+﻿using System.Collections.Generic;
+using System;
+using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.AspNetCore.Components.Forms;
 using Org.BouncyCastle.Asn1.Mozilla;
 
@@ -8,14 +11,35 @@ namespace GPTMailServer.Models
     {
         public class MailUser
         {
+            [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
+            [Column(TypeName = "bigserial")]
+            public long mailuserid { get; set; }
+            public required string fullname { get; set; }
+            public char gender { get; set; }
+            public DateOnly dateofbirth { get; set; }
+            public required decimal mobileno { get; set; }
+            [EmailAddress]
+            public string? recoveryemail { get; set; }
+            [EmailAddress]
+            public required string emailaddress { get; set; }
+            public required string passwordhash { get; set; }
+            public required string salt { get; set; }
+            public bool isactive { get; set; } = true;
+            public bool isdelete { get; set; } = false;
+        }
+        public class UserData
+        {
+            public long? MailUserId { get; set; }
+            public string? EmailAddress { get; set; } 
+
+        }
+
+        public class loginViewData
+        { 
             public long MailUserId { get; set; }
-            public required string FullName { get; set; }
             public required string EmailAddress { get; set; }
-            public required string PasswordHash { get; set; }
-            public required string Salt { get; set; }
-            public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-            public bool IsActive { get; set; } = true;
-            public bool IsDelete { get; set; } = false;
+            public required string FullName { get; set; }
+
         }
 
         public class DomainList
@@ -29,41 +53,38 @@ namespace GPTMailServer.Models
 
         public class Inbox
         {
-            public long InboxId { get; set; }
-            public long MailUserId { get; set; }
-            public required string SenderEmail { get; set; }
-            public string? SenderName { get; set; }
-            public string? Subject { get; set; }
-            public string? Body { get; set; }
-            public DateTime ReceivedAt { get; set; } = DateTime.UtcNow;
-            public bool IsRead { get; set; } = false;
-            public bool IsStarred { get; set; } = false;
-            public bool IsImportant { get; set; } = false;
-            public bool HasAttachments { get; set; } = false;
-            public List<string> Labels { get; set; } = new List<string>();
-            public string? MessageId { get; set; }
-            public string? InReplyTo { get; set; }
-            public string? ThreadId { get; set; }
-            public Dictionary<string, string> Headers { get; set; } = new Dictionary<string, string>();
-
-            public List<InboxAttachment> Attachments { get; set; } = new List<InboxAttachment>();
+            public long inboxid { get; set; }
+            public long mailuserid { get; set; }
+            public required string senderemail { get; set; }
+            public string? sendername { get; set; }
+            public string? subject { get; set; }
+            public string? body { get; set; }
+            public bool isread { get; set; } = false;
+            public bool isstarred { get; set; } = false;
+            public bool isimportant { get; set; } = false;
+            public bool hasattachments { get; set; } = false;
+            public DateTime receivedat { get; set; } 
+            public List<string> labels { get; set; } = new List<string>();
+            public string? messageid { get; set; }
+            public string? inreplyto { get; set; }
+            public string? threadid { get; set; }
+            public Dictionary<string, string> headers { get; set; } = new Dictionary<string, string>();
+            public List<InboxAttachment> attachments { get; set; } = new List<InboxAttachment>();
         }
 
         public class InboxAttachment
         {
-            public long InboxAttachmentsId { get; set; }
-            public long InboxId { get; set; }
-            public string? FileName { get; set; }
-            public string? FilePath { get; set; }
-            public long FileSize { get; set; }
-            public string? ContentType { get; set; }
-            public int DownloadCount { get; set; } = 0;
-            public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-            public string? HashSha256 { get; set; }
-            public bool IsInline { get; set; } = false;
-            public string? ContentId { get; set; }
+            public long inboxattachmentsid { get; set; }
+            public long inboxid { get; set; }
+            public string? filename { get; set; }
+            public string? filepath { get; set; }
+            public long filesize { get; set; }
+            public string? contenttype { get; set; }
+            public int downloadcount { get; set; } = 0;
+            public string? hashsha256 { get; set; }
+            public bool isinline { get; set; } = false;
+            public string? contentid { get; set; }
         }
-
         public class SentBox
         {
             public long SentBoxId { get; set; }
