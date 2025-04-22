@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using static GPTMailServer.Models.MailDbModel;
 
 namespace GPTMailServer.Data
@@ -42,6 +43,16 @@ namespace GPTMailServer.Data
             //    .WithOne()
             //    .HasForeignKey(a => a.InboxId)
             //    .OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<Inbox>(entity =>
+            {
+                entity.Property(i => i.headers)
+                      .HasColumnType("jsonb")
+                      .HasConversion(
+                          v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
+                          v => JsonSerializer.Deserialize<Dictionary<string, string>>(v, (JsonSerializerOptions?)null)!);
+            });
+
+
 
             // Configure other relationships...
             //modelBuilder.Entity<MailUser>(entity => { entity.HasKey(u => u.mailuserid); });

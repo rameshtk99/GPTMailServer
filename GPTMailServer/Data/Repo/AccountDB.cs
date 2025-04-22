@@ -1,7 +1,9 @@
 ﻿using System.Data;
+using System.Text;
 using GPTMailServer.Services;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using static GPTMailServer.Models.Helper;
 using static GPTMailServer.Models.MailDbModel;
@@ -12,8 +14,7 @@ namespace GPTMailServer.Data.Repo
     public class AccountDB
     {
         private readonly MailDbContext _context;
-        private readonly Encryption _encryption;    
-
+        private readonly Encryption _encryption;
         public AccountDB(MailDbContext context, Encryption encryption)
         {
             _context = context;
@@ -134,7 +135,7 @@ namespace GPTMailServer.Data.Repo
 
             return result;
         }
-
+        
         public async Task<UserData> GetUserData(string email)
         {
             new UserData
@@ -207,5 +208,6 @@ namespace GPTMailServer.Data.Repo
             }
         }
 
+        
     }
 }

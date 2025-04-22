@@ -1,9 +1,6 @@
-﻿using System.Collections.Generic;
-using System;
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
-using Microsoft.AspNetCore.Components.Forms;
-using Org.BouncyCastle.Asn1.Mozilla;
+using Npgsql;
 
 namespace GPTMailServer.Models
 {
@@ -51,6 +48,8 @@ namespace GPTMailServer.Models
             public bool IsDelete { get; set; } = false;
         }
 
+        
+
         public class Inbox
         {
             public long inboxid { get; set; }
@@ -76,15 +75,32 @@ namespace GPTMailServer.Models
         {
             public long inboxattachmentsid { get; set; }
             public long inboxid { get; set; }
-            public string? filename { get; set; }
-            public string? filepath { get; set; }
-            public long filesize { get; set; }
+
+            [System.ComponentModel.DataAnnotations.Required]
+            [System.ComponentModel.DataAnnotations.StringLength(255)]
+            public required string filename { get; set; }
+
+            public uint filedata { get; set; } // OID reference (uint in C# maps to OID in PostgreSQL)
+
+            public long filesize { get; set; } // in bytes
+
+            [System.ComponentModel.DataAnnotations.StringLength(100)]
             public string? contenttype { get; set; }
+
             public int downloadcount { get; set; } = 0;
+
+            public DateTime createdat { get; set; } = DateTime.UtcNow;
+
+            [System.ComponentModel.DataAnnotations.StringLength(64)]
             public string? hashsha256 { get; set; }
+
             public bool isinline { get; set; } = false;
+
+            [System.ComponentModel.DataAnnotations.StringLength(255)]
             public string? contentid { get; set; }
+
         }
+
         public class SentBox
         {
             public long SentBoxId { get; set; }

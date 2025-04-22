@@ -48,14 +48,14 @@ CREATE TABLE IF NOT EXISTS InboxAttachments (
     InboxAttachmentsId bigserial PRIMARY KEY,
     InboxId bigint NOT NULL REFERENCES inbox(InboxId) ON DELETE CASCADE,
     FileName varchar(255) NOT NULL,
-    FilePath varchar(512) NOT NULL,
+    FileData OID NOT NULL,  -- Renamed from 'oid' to 'FileData' (still stores OID reference)
     FileSize bigint NOT NULL,  -- in bytes
     ContentType varchar(100),
     DownloadCount integer DEFAULT 0,
     CreatedAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
     HashSha256 varchar(64),  -- for file integrity verification
-    IsInline boolean DEFAULT false,  -- for inline attachments (like embedded images)
-    ContentId varchar(255)  -- for MIME Content-ID (used in inline attachments)
+    IsInline boolean DEFAULT false,  -- for inline attachments
+    ContentId varchar(255)  -- for MIME Content-ID
 );
 
 -- Create an index for faster lookups by inbox_id
@@ -158,5 +158,7 @@ CREATE TABLE IF NOT EXISTS DraftBoxAttachments (
 
 -- Create an index for faster lookups by sentbox_id
 CREATE INDEX IF NOT EXISTS idx_Drafts_attachment_draftsbox_id ON DraftsBox(DraftsBoxId);
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 

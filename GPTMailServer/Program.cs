@@ -29,7 +29,10 @@ namespace GPTMailServer
             builder.Services.AddScoped<AccountService>();
             builder.Services.AddScoped<AccountDB>();
             builder.Services.AddScoped<Encryption>();
-
+            builder.Services.AddScoped<LargeObjectService>();
+            builder.Services.AddScoped<ReceiveMailInbox>();
+            builder.Services.AddScoped<LogWriter>();
+            
             // Add SMTP background service
             builder.Services.AddHostedService<SmtpServerBackgroundService>();
 
@@ -38,7 +41,10 @@ namespace GPTMailServer
             {
                 using var scope = provider.CreateScope();
                 var receiveMailValidation = scope.ServiceProvider.GetRequiredService<ReceiveMailValidation>();
-                return new LocalSmtpServer(receiveMailValidation);
+                var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+                var logWriter = scope.ServiceProvider.GetRequiredService<LogWriter>();
+                var mailDataValidation = scope.ServiceProvider.GetRequiredService<MailDataValidation>();
+                return new LocalSmtpServer(receiveMailValidation, configuration, logWriter, mailDataValidation);
             });
 
             // connect the database
@@ -52,6 +58,8 @@ namespace GPTMailServer
             {
                 Console.WriteLine($"Failed to connect to the database: {ex.Message}");
             }
+
+
 
             builder.Services.AddSession(options =>
             {

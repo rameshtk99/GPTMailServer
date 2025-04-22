@@ -1,5 +1,6 @@
 ﻿using GPTMailServer.Models;
 using System.ComponentModel.DataAnnotations;
+using System.Threading.Tasks;
 using static GPTMailServer.Models.Helper;
 
 
@@ -73,12 +74,12 @@ namespace GPTMailServer.Services.Send
 
             // Process the email request
             var result = await _sendMail.SendEmailAsync(emailRequest);
-            return result; 
+            return result;
         }
 
         public async Task<DataResult<DynamicMailRequest>> ValidateDynamicMailDataAsync(DynamicMailRequest emailRequest)
         {
-            
+
             //Validate and clean Recipient list
             if (emailRequest.Recipient != null)
             {
@@ -137,7 +138,7 @@ namespace GPTMailServer.Services.Send
             DataResult<SingleMailRequest> result = new DataResult<SingleMailRequest>();
             try
             {
-                var sendResult  = await _sendMail.SendSingleEmailAsync(emailRequest);
+                var sendResult = await _sendMail.SendSingleEmailAsync(emailRequest);
                 return sendResult;
             }
             catch (Exception ex)
@@ -147,11 +148,31 @@ namespace GPTMailServer.Services.Send
                 return result;
             }
         }
-        public bool CheckCredentials(string user, string pass)
+        public async Task<bool> CheckCredentials(string user, string pass)
         {
-            var USERNAME = "MailAdmin";
-            var PASSWORD = "C*sys@41#@@PaSS";
-            return user == USERNAME && pass == PASSWORD;
+            // Replace with your actual credentials check logic
+            var data = await GetAuthenticationAsync();
+            var USERNAME = data.Username;
+            var PASSWORD = data.Password;
+            if (user == USERNAME && pass == PASSWORD)
+            {
+                return true;
+            }
+            else
+            {
+                return false;
+            }
+            //return user == USERNAME && pass == PASSWORD;
+
+        }
+
+        public async Task<Authentication> GetAuthenticationAsync()
+        {
+            return await Task.FromResult(new Authentication
+            {
+                Username = "MailAdmin",
+                Password = "C*sys@41#@@PaSS"
+            });
         }
     }
 }

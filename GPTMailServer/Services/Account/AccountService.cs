@@ -61,6 +61,19 @@ namespace GPTMailServer.Services.Account
             var mailUserId = result.MailUserId;
             return (long)mailUserId;
         }
+        public async Task<bool> isValidEmail(string email)
+        {
+            var result = await _accountDB.IsEmailRegistered(email);
+            if (result == false)
+            {
+                return false;
+            }
+            else
+            {
+                return true;
+            }
+        }
+
         public async Task<List<InboxViewModel>> GetInbox(long mailUserId)
         {
             var result = await _accountDB.GetInbox(mailUserId);

@@ -13,7 +13,6 @@ namespace GPTMailServer.Models.ViewModel
             public required string Password { get; set; } 
             public bool RememberMe { get; set; }
         }
-
         public class RegisterViewModel
         {
             public string? ErrorMessage { get; set; }

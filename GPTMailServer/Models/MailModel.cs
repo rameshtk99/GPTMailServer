@@ -80,5 +80,12 @@ namespace GPTMailServer.Models
             }
         }
     }
+
+    public class EmailStorageRequest
+    {
+        public required string From { get; set; }
+        public required string Recipients { get; set; }
+        public required string EmailData { get; set; }
+    }
 }
 

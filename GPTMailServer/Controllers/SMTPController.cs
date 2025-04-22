@@ -1,6 +1,10 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using System.Management;
+using System.Net;
 using System.Text;
+using GPTMailServer.Data.Repo;
 using GPTMailServer.Models;
+using GPTMailServer.Services.Account;
 using GPTMailServer.Services.Send;
 using Microsoft.AspNetCore.Mvc;
 
@@ -15,11 +19,15 @@ namespace GPTMailServer.Controllers
         private readonly ILogger<SMTPController> _logger;
         private readonly MailDataValidation _validate;
         private readonly IConfiguration _config;
-        public SMTPController(ILogger<SMTPController> logger, MailDataValidation validate, IConfiguration config)
+        private readonly ReceiveMailInbox _mailInbox;
+        private readonly AccountService _accService;
+        public SMTPController(ILogger<SMTPController> logger, MailDataValidation validate, IConfiguration config, ReceiveMailInbox mailInbox, AccountService accService)
         {
             _logger = logger;
             _validate = validate;
             _config = config;
+            _mailInbox = mailInbox;
+            _accService = accService;
         }
 
         private bool IsAuthorized(HttpContext context)
@@ -39,7 +47,7 @@ namespace GPTMailServer.Controllers
                 return false;
             
             var result = _validate.CheckCredentials(credentials[0], credentials[1]);
-            if (result == true)
+            if (result.Result == true)
             {
                 return true;
             }
@@ -260,5 +268,129 @@ namespace GPTMailServer.Controllers
                 return StatusCode(500, $"Error Sending Mail: {ex.Message}");
             }
         }
+
+        [HttpPost("inbox")]
+        public async Task<IActionResult> Post([FromBody] EmailStorageRequest emailRequest)
+        {
+            
+            
+            // Check if request is from localhost
+            var remoteIp = HttpContext.Connection.RemoteIpAddress;
+
+            if (remoteIp == null || !(IPAddress.IsLoopback(remoteIp)))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, "Access denied.");
+            }
+
+            if (!IsAuthorized(HttpContext))
+            {
+                return Unauthorized("Unauthorized Access.");
+            }
+
+            try
+            {
+                // Validate the request
+                if (string.IsNullOrEmpty(emailRequest.From))
+                    return BadRequest("Sender address is required");
+
+                if (emailRequest.Recipients == null)
+                    return BadRequest("At least one recipient is required");
+
+                if (string.IsNullOrEmpty(emailRequest.EmailData))
+                    return BadRequest("Email content is required");
+
+                var isvalid = await _accService.isValidEmail(emailRequest.Recipients) ;
+                if (!isvalid)
+                {
+                    return BadRequest("Invalid Receiver Email Address.");
+                }
+
+                // Process the email (save to database, etc.)
+                var result = await _mailInbox.StoreEmail(emailRequest);
+
+                if (result.IsSuccess == true)
+                {
+                    return Ok(new { message = "Email stored successfully" });
+                }
+                else
+                {
+                    return StatusCode(500, "Failed to store email");
+                }
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, $"Internal server error: {ex.Message}");
+            }
+        }
+
+
+
+        // Server info api started from here
+        //[HttpGet("SystemInfo")]
+        public IActionResult GetSystemInfo()
+        {
+            var systemInfo = new Dictionary<string, object>
+            {
+                ["Processor"] = GetCpuInfo(),
+                ["RAM"] = GetRamInfo(),
+                ["HDD"] = GetHddInfo()
+            };
+
+            return Ok(systemInfo);
+        }
+        private string GetCpuInfo()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return "Windows-only feature";
+            }
+
+            try
+            {
+                using var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_Processor");
+                var cpu = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
+                return cpu?["Name"]?.ToString() ?? "Unknown";
+            }
+            catch (Exception ex)
+            {
+                return $"Error: {ex.Message}";
+            }
+        }
+        private string GetRamInfo()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return "Windows-only feature";
+            }
+
+            try
+            {
+                using var searcher = new ManagementObjectSearcher("SELECT Capacity FROM Win32_PhysicalMemory");
+                var capacities = searcher.Get().Cast<ManagementObject>()
+                    .Select(item => Convert.ToUInt64(item["Capacity"] ?? 0UL));
+
+                ulong totalRam = capacities.Aggregate(0UL, (sum, capacity) => sum + capacity);
+                return $"{totalRam / (1024UL * 1024UL * 1024UL)} GB";
+            }
+            catch (Exception ex)
+            {
+                return $"Error: {ex.Message}";
+            }
+        }
+        private List<string> GetHddInfo()
+        {
+            try
+            {
+                return DriveInfo.GetDrives()
+                    .Where(d => d.IsReady)
+                    .Select(d => $"{d.Name} - {d.TotalSize / (1024L * 1024L * 1024L)} GB")
+                    .ToList();
+            }
+            catch (Exception ex)
+            {
+                return new List<string> { $"Error: {ex.Message}" };
+            }
+        }
+        //serve info api ended here 
     }
 }
