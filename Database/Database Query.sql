@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS Inbox (
     IsRead boolean DEFAULT false,
     IsStarred boolean DEFAULT false,
     IsImportant boolean DEFAULT false,
+	IsTrash BOOLEAN DEFAULT FALSE,
+	IsDeleted BOOLEAN DEFAULT FALSE,
     HasAttachments boolean DEFAULT false,
     Labels varchar(100)[],
     MessageId varchar(255) UNIQUE,
@@ -43,6 +45,20 @@ CREATE TABLE IF NOT EXISTS Inbox (
 );
 -- Index for common inbox queries
 CREATE INDEX IF NOT EXISTS idx_inbox_mailuser_received ON Inbox(MailUserId, ReceivedAt DESC);
+DO $$ 
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns 
+                   WHERE table_name='inbox' AND column_name='IsDeleted') THEN
+        ALTER TABLE inbox ADD COLUMN IsDeleted BOOLEAN DEFAULT FALSE;
+    END IF;
+END $$;
+DO $$ 
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns 
+                   WHERE table_name='inbox' AND column_name='IsTrash') THEN
+        ALTER TABLE inbox ADD COLUMN IsTrash BOOLEAN DEFAULT FALSE;
+    END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS InboxAttachments (
     InboxAttachmentsId bigserial PRIMARY KEY,

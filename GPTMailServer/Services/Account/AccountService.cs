@@ -79,5 +79,54 @@ namespace GPTMailServer.Services.Account
             var result = await _accountDB.GetInbox(mailUserId);
             return result;
         }
+
+        public async Task<List<InboxViewModel>> GetTrashbox(long mailUserId)
+        {
+            var result = await _accountDB.GetTrashbox(mailUserId);
+            return result;
+        }
+
+        // Each method below is responsible for a specific action on the email
+        public async Task<bool> MarkEmailAsRead(long emailId)
+        {
+            var result = await _accountDB.MarkEmailAsRead(emailId);
+            return result;
+        }
+        public async Task<bool> moveTrash(String MessageId)
+        {
+            var result = await _accountDB.TrashEmail(MessageId);
+            return result;
+        }
+        public async Task<bool> moveToInbox(string MessageId)
+        {
+            var result = await _accountDB.MovetoInbox(MessageId);
+            return result;
+        }
+        public async Task<bool> MarkEmailAsStarred(long emailId)
+        {
+            var result = await _accountDB.MarkEmailAsStarred(emailId);
+            return result;
+        }
+        public async Task<bool> MarkEmailAsImportant(long emailId)
+        {
+            var result = await _accountDB.MarkEmailAsImportant(emailId);
+            return result;
+        }
+        public async Task<bool> DeleteEmail(string MessageId)
+        {
+            var result = await _accountDB.DeleteEmail(MessageId);
+            return result;
+        }
+        public async Task<InboxViewModel> GetEmailDetails(string MessageId, long userId)
+        {
+            var result = await _accountDB.GetEmailDetail(MessageId, userId);
+            return result;
+        }
+        public async Task<unreadEmailCount> GetUnreadEmailCount(long mailUserId)
+        {
+            var result = await _accountDB.GetUnreadCountAsync(mailUserId);
+            return result;
+        }
+
     }
 }

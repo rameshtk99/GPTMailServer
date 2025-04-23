@@ -77,6 +77,11 @@ namespace GPTMailServer.Data.Repo
             {
                 throw new ArgumentException("No recipients specified in the email request");
             }
+            if (email.MessageId == null)
+            {
+                throw new ArgumentException("Email message ID is missing");
+            }
+
 
             // Decode quoted-printable content if needed
             //string decodedBody = DecodeQuotedPrintable(email.TextBody ?? email.HtmlBody ?? string.Empty);

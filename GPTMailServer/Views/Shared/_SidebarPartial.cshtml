@@ -1,4 +1,6 @@
-﻿<div class="d-flex flex-column h-100 gmail-sidebar-content">
+﻿
+
+<div class="d-flex flex-column h-100 gmail-sidebar-content">
     <div class="p-3">
         <button class="btn btn-primary w-100 rounded-pill">
             <i class="bi bi-pencil-square me-2"></i> Compose
@@ -8,33 +10,33 @@
     <nav class="flex-grow-1">
         <ul class="nav flex-column">
             <li class="nav-item active">
-                <a class="nav-link" href="#">
+                <a class="nav-link" href="/">
                     <i class="bi bi-inbox me-3"></i> Inbox
-                    <span class="badge bg-primary rounded-pill ms-auto">12</span>
+                    <span id="unreadCountBadge" class="badge bg-primary rounded-pill ms-auto">..</span>
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link" href="#">
+                <a class="nav-link" href="/Home/Starred">
                     <i class="bi bi-star me-3"></i> Starred
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link" href="#">
+                <a class="nav-link" href="/Home/Snoozed">
                     <i class="bi bi-clock me-3"></i> Snoozed
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link" href="#">
+                <a class="nav-link" href="/Home/Sent">
                     <i class="bi bi-send me-3"></i> Sent
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link" href="#">
+                <a class="nav-link" href="/Home/Drafts">
                     <i class="bi bi-file-earmark me-3"></i> Drafts
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link" href="#">
+                <a class="nav-link" href="/Home/Trash">
                     <i class="bi bi-trash me-3"></i> Trash
                 </a>
             </li>
@@ -53,3 +55,54 @@
         </div>
     </div>
 </div>
+
+<script>
+    (function() {
+        const updateUnreadCount = async () => {
+            try {
+                const response = await fetch('/Home/GetUnreadMail', {
+                    method: 'GET',
+                    headers: {
+                        'Accept': 'application/json',
+                        'Content-Type': 'application/json',
+                        'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]')?.value
+                    },
+                    credentials: 'include'
+                });
+
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+
+                const data = await response.json();
+                console.log('Unread count data:', data); // Debugging line
+
+                const badge = document.getElementById('unreadCountBadge');
+                if (!badge) {
+                    console.error('Badge element not found');
+                    return;
+                }
+
+                const count = data.unreadCount || 0;
+                badge.textContent = count;
+                count > 0
+                    ? badge.classList.add('bg-primary')
+                    : badge.classList.remove('bg-primary');
+
+            } catch (error) {
+                console.error('Failed to fetch unread count:', error);
+                const badge = document.getElementById('unreadCountBadge');
+                if (badge) badge.textContent = '!';
+            }
+        };
+
+        // First run immediately
+        updateUnreadCount();
+
+        // Then every 15 seconds
+        const interval = setInterval(updateUnreadCount, 15000);
+
+        // Cleanup on navigation
+        document.addEventListener('beforeunload', () => {
+            clearInterval(interval);
+        });
+    })();
+</script>

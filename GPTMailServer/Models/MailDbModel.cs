@@ -61,10 +61,12 @@ namespace GPTMailServer.Models
             public bool isread { get; set; } = false;
             public bool isstarred { get; set; } = false;
             public bool isimportant { get; set; } = false;
+            public bool istrash { get; set; } = false;
+            public bool isdeleted { get; set; } = false;
             public bool hasattachments { get; set; } = false;
             public DateTime receivedat { get; set; } 
             public List<string> labels { get; set; } = new List<string>();
-            public string? messageid { get; set; }
+            public required string messageid { get; set; }
             public string? inreplyto { get; set; }
             public string? threadid { get; set; }
             public Dictionary<string, string> headers { get; set; } = new Dictionary<string, string>();

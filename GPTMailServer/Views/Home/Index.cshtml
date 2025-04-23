@@ -1,5 +1,4 @@
-﻿
-@model List<GPTMailServer.Models.ViewModel.AccountViewModel.InboxViewModel>
+﻿@model List<GPTMailServer.Models.ViewModel.AccountViewModel.InboxViewModel>
 
 <div class="gmail-content">
     <!-- Toolbar - Only show if we have emails or are loading -->
@@ -22,7 +21,7 @@
                     <li><a class="dropdown-item" href="#">Personal</a></li>
                 </ul>
             </div>
-            <button class="btn btn-link text-dark me-2" title="Delete" @(Model.Count == 0 ? "disabled" : "")>
+            <button id="delete-selected" class="btn btn-link text-dark me-2" title="Delete" @(Model.Count == 0 ? "disabled" : "")>
                 <i class="bi bi-trash"></i>
             </button>
             <div class="ms-auto d-flex align-items-center">
@@ -56,32 +55,37 @@
         }
         else
         {
-            foreach (var email in Model.OrderByDescending(e => e.ReceivedAt))
+            @foreach (var email in Model.OrderByDescending(e => e.ReceivedAt))
             {
-                <div class="email-item @(email.IsRead ? "read" : "unread") position-relative" data-email-id="@email.InboxId">
+                <div class="email-item @(email.IsRead ? "read" : "unread") position-relative" data-email-id="@email.MessageId" onclick="location.href='@Url.Action("EmailDetail", "Home", new { MessageId = email.MessageId })'">
                     <div class="d-flex align-items-center p-2 border-bottom email-item-content">
                         <div class="form-check me-3">
-                            <input class="form-check-input email-checkbox" type="checkbox" value="@email.InboxId">
+                            <input class="form-check-input email-checkbox" type="checkbox" value="@email.MessageId" onclick="event.stopPropagation();">
+
                         </div>
                         <div class="me-3">
                             <i class="bi @(email.IsStarred ? "bi-star-fill text-warning" : "bi-star text-muted") star-toggle"
-                               data-email-id="@email.InboxId"
-                               data-is-starred="@email.IsStarred.ToString().ToLower()"></i>
+                               data-email-id="@email.MessageId"
+                               data-is-starred="@email.IsStarred.ToString().ToLower()"
+                               onclick="handleStarClick(event, this);"></i>
+
                         </div>
-                        <div class="email-sender me-3" title="@email.SenderEmail">
+                        <div class="email-sender me-3 text-truncate" style="min-width: 120px; max-width: 120px;" title="@email.SenderEmail">
                             @(!string.IsNullOrEmpty(email.SenderName) ? email.SenderName : email.SenderEmail)
                         </div>
-                        <div class="flex-grow-1">
-                            <div class="d-flex align-items-center">
-                                <div class="email-subject me-2 fw-bold">@email.Subject</div>
-                                <div class="email-preview text-muted text-truncate">- @email.BodySnippet</div>
-                                @if (email.HasAttachments)
-                                {
-                                    <i class="bi bi-paperclip ms-2 text-muted"></i>
-                                }
+                        <div class="flex-grow-1 d-flex align-items-center text-truncate">
+                            <div class="email-subject me-2 fw-bold @(email.IsRead ? "" : "text-dark")" style="min-width: 0; flex: 1 1 50%; max-width: 30%;">
+                                <span class="text-truncate d-inline-block" style="max-width: 100%;" title="@email.Subject">@email.Subject</span>
                             </div>
+                            <div class="email-preview text-muted text-truncate" style="flex: 1 1 40%;">
+                                <span class="text-truncate d-inline-block" style="max-width: 100%;">@email.BodySnippet</span>
+                            </div>
+                            @if (email.HasAttachments)
+                            {
+                                <i class="bi bi-paperclip ms-2 text-muted" style="flex: 0 0 auto;"></i>
+                            }
                         </div>
-                        <div class="email-time text-muted ms-3" title="@email.ReceivedAt.ToString("f")">
+                        <div class="email-time text-muted ms-3 text-nowrap" style="min-width: 80px; flex: 0 0 auto;" title="@email.ReceivedAt.ToString("f")">
                             @GetFormattedTime(email.ReceivedAt)
                         </div>
                     </div>
@@ -90,6 +94,46 @@
         }
     </div>
 </div>
+
+<script>
+    function handleStarClick(event, element) {
+        event.stopPropagation(); // stop opening email
+
+        // Now toggle star manually if you have JS code for it
+        element.classList.toggle('bi-star');
+        element.classList.toggle('bi-star-fill');
+        element.classList.toggle('text-warning');
+        element.classList.toggle('text-muted');
+
+        // Optionally, if you need to update server, trigger an AJAX call here
+    }
+
+    document.getElementById('delete-selected').addEventListener('click', async function () {
+        // Get all checked checkboxes
+        const selectedEmails = Array.from(document.querySelectorAll('.email-checkbox:checked'))
+                                     .map(cb => cb.value);
+
+        if (selectedEmails.length === 0) {
+            alert("Please select at least one email to delete.");
+            return;
+        }
+
+        if (!confirm("Are you sure you want to move selected emails to Trash?")) {
+            return;
+        }
+
+        // Move each email to trash one by one
+        for (const messageId of selectedEmails) {
+            await fetch('@Url.Action("UpdateListTrash", "Home")?MessageId=' + encodeURIComponent(messageId), {
+                method: 'POST'
+            });
+        }
+
+        // After moving, refresh the page (optional)
+        location.reload();
+    });
+</script>
+
 
 @functions {
     string GetFormattedTime(DateTime receivedAt)
@@ -114,3 +158,79 @@
         }
     }
 }
+
+<style>
+    .email-item {
+        cursor: pointer;
+    }
+
+        .email-item.unread {
+            background-color: #f2f6fc;
+        }
+
+        .email-item:hover {
+            box-shadow: inset 1px 0 0 #dadce0, inset -1px 0 0 #dadce0, 0 1px 2px 0 rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15);
+            z-index: 1;
+        }
+
+    .email-item-content {
+        height: 40px;
+    }
+
+    .email-subject {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .email-preview {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .email-list {
+        overflow-y: auto;
+        height: calc(100vh - 120px);
+    }
+
+    .star-toggle {
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+
+        .star-toggle:hover {
+            transform: scale(1.2);
+        }
+
+    /* New responsive adjustments */
+    @@media (max-width: 1200px) {
+        .email-sender {
+            min-width: 100px !important;
+            max-width: 100px !important;
+        }
+
+        .email-subject {
+            flex: 1 1 60% !important;
+        }
+
+        .email-preview {
+            flex: 1 1 30% !important;
+        }
+    }
+
+    @@media (max-width: 992px) {
+        .email-sender {
+            min-width: 80px !important;
+            max-width: 80px !important;
+        }
+
+        .email-preview {
+            display: none !important;
+        }
+
+        .email-subject {
+            flex: 1 1 100% !important;
+        }
+    }
+</style>

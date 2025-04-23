@@ -28,15 +28,32 @@ namespace GPTMailServer.Models.ViewModel
         }
         public class InboxViewModel
         {
-            public long InboxId { get; set; }
+            public required string MessageId { get; set; }
             public required string SenderEmail { get; set; }
+            public string? Header { get; set; }
             public string? SenderName { get; set; }
             public string? Subject { get; set; }
             public string? BodySnippet { get; set; }
             public DateTime ReceivedAt { get; set; }
+            public required Dictionary<string, string> Headers { get; set; }
             public bool IsRead { get; set; }
             public bool IsStarred { get; set; }
             public bool HasAttachments { get; set; }
+            // Add this property for attachments
+            public List<AttachmentViewModel> Attachments { get; set; } = new List<AttachmentViewModel>();
+
+            public class AttachmentViewModel
+            {
+                public string? FileName { get; set; }
+                public long FileSize { get; set; }
+                public string? ContentType { get; set; }
+                public string? FilePath { get; set; }  // Optional: for actual file access
+            }
+        }
+
+        public class unreadEmailCount
+        {
+            public int UnreadCount { get; set; }
         }
     }
 }
