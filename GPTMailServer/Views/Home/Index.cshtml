@@ -48,9 +48,10 @@
                 </div>
                 <h5 class="text-muted">No messages in your inbox</h5>
                 <p class="text-muted">When you receive emails, they'll appear here</p>
-                <button class="btn btn-primary mt-3">
+                @*  <button class="btn btn-primary mt-3" onclick="location.href='/Home/Compose'"> 
+                <button id="openComposeEmpty" class="btn btn-primary mt-3">
                     <i class="bi bi-plus-lg me-2"></i>Compose New Email
-                </button>
+                </button> *@
             </div>
         }
         else
@@ -99,38 +100,185 @@
     function handleStarClick(event, element) {
         event.stopPropagation(); // stop opening email
 
-        // Now toggle star manually if you have JS code for it
+        // Toggle star visually
         element.classList.toggle('bi-star');
         element.classList.toggle('bi-star-fill');
         element.classList.toggle('text-warning');
         element.classList.toggle('text-muted');
 
-        // Optionally, if you need to update server, trigger an AJAX call here
+        // Get the message ID and current state
+        const messageId = element.getAttribute('data-email-id');
+        const isStarred = element.classList.contains('bi-star-fill');
+
+        // Update server
+        fetch('/Home/ToggleStar?MessageId=' + encodeURIComponent(messageId) + '&isStarred=' + isStarred, {
+            method: 'POST'
+        });
     }
 
-    document.getElementById('delete-selected').addEventListener('click', async function () {
-        // Get all checked checkboxes
-        const selectedEmails = Array.from(document.querySelectorAll('.email-checkbox:checked'))
-                                     .map(cb => cb.value);
+    // Wait for DOM to be fully loaded before adding event listeners
+    document.addEventListener('DOMContentLoaded', function() {
+        // const modal = document.getElementById('composeModal');
+        // const minimizeBtn = modal?.querySelector('.minimize-compose');
+        // let isMinimized = false;
 
-        if (selectedEmails.length === 0) {
-            alert("Please select at least one email to delete.");
-            return;
-        }
+        // // Handle all compose button clicks
+        // function setupComposeButton(buttonId) {
+        //     const button = document.getElementById(buttonId);
+        //     if (button) {
+        //         button.addEventListener('click', function() {
+        //             modal.style.display = 'block';
+        //             setTimeout(() => {
+        //                 modal.classList.add('show');
+        //             }, 10);
+        //         });
+        //     }
+        // }
 
-        if (!confirm("Are you sure you want to move selected emails to Trash?")) {
-            return;
-        }
+        // // Set up all compose buttons
+        // setupComposeButton('openCompose');
+        // setupComposeButton('openComposeEmpty');
 
-        // Move each email to trash one by one
-        for (const messageId of selectedEmails) {
-            await fetch('@Url.Action("UpdateListTrash", "Home")?MessageId=' + encodeURIComponent(messageId), {
-                method: 'POST'
-            });
-        }
+        // // Close button
+        // modal?.querySelector('.close-compose')?.addEventListener('click', function() {
+        //     if (shouldShowDiscardWarning()) {
+        //         if (!confirm('You have unsaved changes. Discard draft?')) return;
+        //     }
+        //     modal.classList.remove('show');
+        //     setTimeout(() => {
+        //         modal.style.display = 'none';
+        //     }, 300);
+        // });
 
-        // After moving, refresh the page (optional)
-        location.reload();
+        // // Minimize/Maximize button
+        // minimizeBtn?.addEventListener('click', function() {
+        //     if (isMinimized) {
+        //         // Maximize
+        //         modal.classList.remove('minimized');
+        //         this.innerHTML = '<i class="bi bi-dash"></i>';
+        //         isMinimized = false;
+        //     } else {
+        //         // Minimize
+        //         modal.classList.add('minimized');
+        //         this.innerHTML = '<i class="bi bi-window"></i>';
+        //         isMinimized = true;
+        //     }
+        // });
+
+        // // Handle file attachments
+        // document.getElementById('attachFiles')?.addEventListener('click', function() {
+        //     document.getElementById('fileInput').click();
+        // });
+
+        // document.getElementById('fileInput')?.addEventListener('change', function() {
+        //     handleFileSelection(this.files);
+        //     this.value = ''; // Reset file input
+        // });
+
+        // // Form submission
+        // document.getElementById('composeForm')?.addEventListener('submit', function(e) {
+        //     e.preventDefault();
+        //     submitComposeForm(this);
+        // });
+
+        // function shouldShowDiscardWarning() {
+        //     return document.getElementById('Body')?.value ||
+        //            document.getElementById('To')?.value ||
+        //            document.querySelectorAll('.attachment-item').length > 0;
+        // }
+
+        // function resetComposeForm() {
+        //     document.getElementById('composeForm').reset();
+        //     document.getElementById('attachmentsContainer').innerHTML = '';
+        // }
+
+        // function handleFileSelection(files) {
+        //     const container = document.getElementById('attachmentsContainer');
+
+        //     for (let i = 0; i < files.length; i++) {
+        //         const file = files[i];
+        //         const fileSize = formatFileSize(file.size);
+        //         const attachmentId = 'attachment-' + Date.now() + i;
+
+        //         const attachmentHtml = `
+        //             <div class="attachment-item" id="${attachmentId}">
+        //                 <span class="attachment-name">${file.name}</span>
+        //                 <span class="attachment-size">${fileSize}</span>
+        //                 <span class="remove-attachment" onclick="document.getElementById('${attachmentId}').remove()">
+        //                     <i class="bi bi-x-circle"></i>
+        //                 </span>
+        //                 <input type="hidden" name="Attachments" value="${file.name}">
+        //             </div>
+        //         `;
+
+        //         container.insertAdjacentHTML('beforeend', attachmentHtml);
+        //     }
+        // }
+
+        // function formatFileSize(bytes) {
+        //     if (bytes === 0) return '0 Bytes';
+        //     const k = 1024;
+        //     const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+        //     const i = Math.floor(Math.log(bytes) / Math.log(k));
+        //     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        // }
+
+        // async function submitComposeForm(form) {
+        //     const formData = new FormData(form);
+
+        //     try {
+        //         const response = await fetch(form.action, {
+        //             method: 'POST',
+        //             body: formData,
+        //             headers: {
+        //                 'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
+        //             }
+        //         });
+
+        //         const result = await response.json();
+
+        //         if (result.success) {
+        //             alert('Email sent successfully!');
+        //             resetComposeForm();
+        //             document.getElementById('composeModal').style.display = 'none';
+        //         } else {
+        //             alert('Error: ' + (result.message || 'Failed to send email'));
+        //         }
+        //     } catch (error) {
+        //         console.error('Error:', error);
+        //         alert('An error occurred while sending the email');
+        //     }
+        // }
+
+        document.getElementById('delete-selected').addEventListener('click', async function () {
+            // Get all checked checkboxes
+            const selectedEmails = Array.from(document.querySelectorAll('.email-checkbox:checked'))
+                                         .map(cb => cb.value);
+
+            if (selectedEmails.length === 0) {
+                alert("Please select at least one email to delete.");
+                return;
+            }
+
+            if (!confirm("Are you sure you want to move selected emails to Trash?")) {
+                return;
+            }
+
+            try {
+                // Move each email to trash one by one
+                for (const messageId of selectedEmails) {
+                    await fetch('@Url.Action("UpdateListTrash", "Home")?MessageId=' + encodeURIComponent(messageId), {
+                        method: 'POST'
+                    });
+                }
+
+                // After moving, refresh the page
+                location.reload();
+            } catch (error) {
+                console.error('Error deleting emails:', error);
+                alert('An error occurred while deleting emails.');
+            }
+        });
     });
 </script>
 

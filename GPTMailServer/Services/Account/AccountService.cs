@@ -85,6 +85,11 @@ namespace GPTMailServer.Services.Account
             var result = await _accountDB.GetTrashbox(mailUserId);
             return result;
         }
+        public async Task<List<InboxViewModel>> GetStarredBox(long mailUserId)
+        {
+            var result = await _accountDB.GetStarredBox(mailUserId);
+            return result;
+        }
 
         // Each method below is responsible for a specific action on the email
         public async Task<bool> MarkEmailAsRead(long emailId)
@@ -102,7 +107,7 @@ namespace GPTMailServer.Services.Account
             var result = await _accountDB.MovetoInbox(MessageId);
             return result;
         }
-        public async Task<bool> MarkEmailAsStarred(long emailId)
+        public async Task<bool> MarkEmailAsStarred(string emailId)
         {
             var result = await _accountDB.MarkEmailAsStarred(emailId);
             return result;

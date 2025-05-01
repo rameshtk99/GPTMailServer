@@ -7,6 +7,12 @@ using Microsoft.AspNetCore.Mvc;
 using System.Diagnostics;
 using System.Security.Claims;
 using static GPTMailServer.Models.ViewModel.AccountViewModel;
+using GPTMailServer.Models.ViewModel;
+using static Org.BouncyCastle.Math.EC.ECCurve;
+using System.ComponentModel.DataAnnotations;
+using GPTMailServer.Services.Receive;
+using GPTMailServer.Services.Send;
+using Org.BouncyCastle.Cms;
 
 namespace GPTMailServer.Controllers
 {
@@ -15,13 +21,14 @@ namespace GPTMailServer.Controllers
     {
         private readonly ILogger<HomeController> _logger;
         private readonly AccountService _accService;
+        private readonly MailDataValidation _validate;
 
-        public HomeController(
-            ILogger<HomeController> logger,
-            AccountService accService)
+
+        public HomeController(ILogger<HomeController> logger,AccountService accService, MailDataValidation validate, SendMail sendMail)
         {
             _logger = logger;
             _accService = accService;
+            _validate = validate;
         }
 
 
@@ -115,6 +122,40 @@ namespace GPTMailServer.Controllers
             var unreadCount = unreadCountModel?.UnreadCount ?? 0;
             return Json(new { unreadCount });
 
+        }
+
+        [Authorize]
+        public async Task<IActionResult> ToggleStar(string MessageId)
+        { 
+            if (MessageId == null) 
+            {
+                return RedirectToAction("Index", "Home");
+            }
+
+            var userName = User.Identity?.Name;
+            var userEmail = User.FindFirstValue(ClaimTypes.Email);
+
+            // Basic validation (though [Authorize] should handle most of this)
+            if (string.IsNullOrEmpty(userEmail))
+            {
+                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                return RedirectToAction("Login", "Account");
+            }
+
+            // Set view data
+            ViewData["UserName"] = userName;
+
+            // Get email from your data source
+            var email = await _accService.MarkEmailAsStarred(MessageId);
+
+            if (!email==true)
+            {
+                return NotFound();
+            }
+
+            // Pass the email details to the view
+            return View(email);
+            //return View(new List<InboxViewModel> { email });
         }
 
         [Authorize]
@@ -230,7 +271,163 @@ namespace GPTMailServer.Controllers
             }
         }
 
+        public async Task<IActionResult> sent()
+        {
+            // Get user info from claims (more secure than session)
+            var userName = User.Identity?.Name;
+            var userEmail = User.FindFirstValue(ClaimTypes.Email);
 
+            // Basic validation (though [Authorize] should handle most of this)
+            if (string.IsNullOrEmpty(userEmail))
+            {
+                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                return RedirectToAction("Login", "Account");
+            }
+
+            // Set view data
+            ViewData["UserName"] = userName;
+
+            // Get user ID and inbox items
+            var userId = await _accService.GetMailUserId(userEmail);
+
+            if (userId <= 0)
+            {
+                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                return RedirectToAction("Login", "Account");
+            }
+
+            var sentItems = await _accService.GetTrashbox(userId)
+                ?? new List<InboxViewModel>();
+
+            return View(sentItems);
+        }
+
+        public async Task<IActionResult> starred() 
+        {
+            // Get user info from claims (more secure than session)
+            var userName = User.Identity?.Name;
+            var userEmail = User.FindFirstValue(ClaimTypes.Email);
+
+            // Basic validation (though [Authorize] should handle most of this)
+            if (string.IsNullOrEmpty(userEmail))
+            {
+                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                return RedirectToAction("Login", "Account");
+            }
+
+            // Set view data
+            ViewData["UserName"] = userName;
+
+            // Get user ID and inbox items
+            var userId = await _accService.GetMailUserId(userEmail);
+
+            if (userId <= 0)
+            {
+                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                return RedirectToAction("Login", "Account");
+            }
+
+            var starredItems = await _accService.GetStarredBox(userId)
+                ?? new List<InboxViewModel>();
+
+            return View(starredItems);
+        }
+
+        [Authorize]
+        public IActionResult Compose()
+        {
+            return PartialView("_ComposeModal", new ComposeViewModel
+            {
+                Sender = User.FindFirstValue(ClaimTypes.Email),
+                SenderName = User.Identity?.Name
+            });
+        }
+
+        [HttpPost]
+        [Authorize]
+        public async Task<IActionResult> SendEmail([FromForm] ComposeViewModel emailRequest )
+        {
+            if (emailRequest.Attachments == null || !emailRequest.Attachments.Any())
+            {
+                Console.WriteLine("No attachments found.");
+            }
+            else {
+                foreach (var attachment in emailRequest.Attachments)
+                {
+                    Console.WriteLine($"Attachment: {attachment.FileName}");
+                }
+            }
+
+
+            var userName = User.Identity?.Name;
+            var userEmail = User.FindFirstValue(ClaimTypes.Email);
+            if (string.IsNullOrEmpty(userEmail))
+            {
+                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                return RedirectToAction("Login", "Account");
+            }
+
+            if (emailRequest.To != null)
+            {
+                emailRequest.To = emailRequest.To
+                .Where(To => !string.IsNullOrWhiteSpace(To) && new EmailAddressAttribute().IsValid(To))
+                .ToList();
+            }
+
+            // Validate and clean CC Recipient list (if provided)
+            if (emailRequest.Cc != null)
+            {
+                emailRequest.Cc = emailRequest.Cc
+                    .Where(Cc => !string.IsNullOrWhiteSpace(Cc) && new EmailAddressAttribute().IsValid(Cc))
+                    .ToList();
+            }
+
+            // Validate and clean BCC Recipient list (if provided)
+            if (emailRequest.Bcc != null)
+            {
+                emailRequest.Bcc = emailRequest.Bcc
+                    .Where(Bcc => !string.IsNullOrWhiteSpace(Bcc) && new EmailAddressAttribute().IsValid(Bcc))
+                    .ToList();
+            }
+
+
+            // check the any valid receiver or not?
+            bool hasValidEmail = (emailRequest.To != null && emailRequest.To.Any(r => new EmailAddressAttribute().IsValid(r)))
+                  || (emailRequest.Cc != null && emailRequest.Cc.Any(c => new EmailAddressAttribute().IsValid(c)))
+                  || (emailRequest.Bcc != null && emailRequest.Bcc.Any(b => new EmailAddressAttribute().IsValid(b)));
+
+            if (!hasValidEmail)
+            {
+                return View("Invalid Receiver Email Address.");
+            }
+
+            // Set SenderName and sender email id if null
+            if (emailRequest.SenderName == null || emailRequest.Sender == null)
+            {
+                emailRequest.SenderName = userName;
+                emailRequest.Sender = userEmail;
+            }
+
+
+            try
+            {
+                //await _sendMail.SendDynamicEmailAsyc(emailRequest);
+
+                return Json(new
+                {
+                    success = true,
+                    message = $"Email sent to {string.Join(", ", "To")} successfully."
+                });
+            }
+            catch (Exception ex)
+            {
+                return Json(new
+                {
+                    success = false,
+                    message = $"Error sending email: {ex.Message}"
+                });
+            }
+        }
 
         //public async Task<IActionResult> DownloadAttachment(int id, string fileName)
         //{

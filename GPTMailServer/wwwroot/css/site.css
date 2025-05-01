@@ -76,3 +76,21 @@ body {
     border-top: 1px solid #e0e0e0;
 }
 
+#composeModal {
+    position: fixed;
+    bottom: 0;
+    right: 20px;
+    width: 600px;
+    max-width: 90vw;
+    z-index: 1050;
+    display: none;
+    background: white;
+    border-radius: 8px 8px 0 0;
+    box-shadow: 0 0 15px rgba(0,0,0,0.2);
+}
+
+.compose-container {
+    height: 70vh;
+    display: flex;
+    flex-direction: column;
+}

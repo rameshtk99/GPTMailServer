@@ -56,4 +56,26 @@ namespace GPTMailServer.Models.ViewModel
             public int UnreadCount { get; set; }
         }
     }
+
+    public class ComposeViewModel
+    {
+        [EmailAddress(ErrorMessage = "Invalid email address")]
+        public string? Sender { get; set; } 
+        public object? SenderName { get; set; }
+
+        [EmailAddress(ErrorMessage = "Invalid email address")]
+        public List<string>? To { get; set; }
+
+        [EmailAddress(ErrorMessage = "Invalid email address")]
+        public List<string>? Cc { get; set; }
+
+        [EmailAddress(ErrorMessage = "Invalid email address")]
+        public List<string>? Bcc { get; set; }
+
+        public string? Subject { get; set; }
+
+        public string? Body { get; set; }
+
+        public List<IFormFile>? Attachments { get; set; } = new List<IFormFile>();
+    }
 }

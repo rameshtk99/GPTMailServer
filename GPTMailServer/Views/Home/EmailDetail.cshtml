@@ -1,11 +1,11 @@
 ﻿@using Newtonsoft.Json
+@using System.Globalization
 @model GPTMailServer.Models.ViewModel.AccountViewModel.InboxViewModel
 
 @{
     // Parse headers into a dictionary for easier access
     var headers = Model.Headers;
 
-    // Helper function to extract email addresses from header fields
     Func<string, List<(string Name, string Email)>> parseEmailField = fieldValue =>
     {
         var result = new List<(string, string)>();
@@ -24,6 +24,16 @@
                            match.Groups["email2"].Value;
                 result.Add((name, email));
             }
+            else
+            {
+                // Fallback: if no match, try to extract just the email
+                var emailMatch = System.Text.RegularExpressions.Regex.Match(addr.Trim(),
+                    @"([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})");
+                if (emailMatch.Success)
+                {
+                    result.Add(("", emailMatch.Value));
+                }
+            }
         }
         return result;
     };
@@ -31,7 +41,39 @@
     var from = parseEmailField(headers.ContainsKey("From") ? headers["From"] : "").FirstOrDefault();
     var toRecipients = parseEmailField(headers.ContainsKey("To") ? headers["To"] : "");
     var ccRecipients = parseEmailField(headers.ContainsKey("Cc") ? headers["Cc"] : "");
-    var date = headers.ContainsKey("Date") ? DateTime.Parse(headers["Date"]) : Model.ReceivedAt;
+    var date = Model.ReceivedAt;
+
+    if (headers.ContainsKey("Date"))
+    {
+        var dateStr = headers["Date"];
+
+        // Common patterns seen in email Date headers
+        var formats = new[] {
+        "ddd, dd MMM yyyy HH:mm:ss zzz",        // RFC 2822 with timezone offset
+        "ddd, dd MMM yyyy HH:mm:ss zzz (UTC)",  // With UTC suffix
+        "dd MMM yyyy HH:mm:ss zzz",             // Without day name
+        "ddd, dd MMM yyyy HH:mm:ss 'GMT'",      // With GMT timezone
+        "ddd, dd MMM yyyy HH:mm:ss",            // No timezone
+        "r"                                     // RFC 1123 pattern
+    };
+
+        // Remove timezone abbreviations in parentheses
+        var cleanedDateStr = System.Text.RegularExpressions.Regex.Replace(dateStr, @"\s*\([^)]*\)", "").Trim();
+
+        if (DateTime.TryParseExact(cleanedDateStr, formats,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.AssumeUniversal,
+            out var parsedDate))
+        {
+            date = parsedDate;
+        }
+        else if (DateTime.TryParse(cleanedDateStr, out parsedDate))
+        {
+            date = parsedDate;
+        }
+    }
+    
+
 }
 
 <div class="email-read-container">

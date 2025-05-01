@@ -253,6 +253,7 @@ namespace GPTMailServer.Services.Send
             //update sender name 
             var senderName = Convert.ToString(emailRequest.SenderName);
 
+
             await DynamicRelayEmailAsync (senderName, emailRequest.Sender, emailRequest.Recipient, emailRequest.ccRecipient, emailRequest.bccRecipient, rawMessage);
 
             return new DataResult<DynamicMailRequest>
@@ -285,6 +286,10 @@ namespace GPTMailServer.Services.Send
 
             var ccList = new List<dynamic>();
             if (ccRecipients != null) ccList.Add(ccRecipients);
+
+            //// Add an attachment
+            //Attachment attachment = new Attachment("path/to/your/file.txt");
+            //message.Attachments.Add(attachment);
 
             var message = ParseMimeMessage(senderName, senderEmail, recipientList, ccList, rawMessage);
 
@@ -373,10 +378,6 @@ namespace GPTMailServer.Services.Send
             }
             return;
         }
-
-         
-
-
 
         //required private methods
         private SmtpServer.Protocol.SmtpReplyCode MapSmtpStatusCode(SmtpStatusCode statusCode)
@@ -511,6 +512,9 @@ namespace GPTMailServer.Services.Send
             
             return message;
         }
+
+
+
 
 
 

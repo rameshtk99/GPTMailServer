@@ -243,6 +243,40 @@ namespace GPTMailServer.Data.Repo
                 throw new Exception($"Error retrieving inbox: {ex.Message}");
             }
         }
+        public async Task<List<InboxViewModel>> GetStarredBox(long mailUserId)
+        {
+            try
+            {
+                var inboxItems = await _context.Inboxes
+                    .Where(x => x.mailuserid == mailUserId && x.isdeleted == false && x.istrash == false && x.isstarred == true)
+                    .OrderByDescending(x => x.receivedat)
+                    .Select(x => new InboxViewModel
+                    {
+                        MessageId = x.messageid,
+                        SenderEmail = x.senderemail,
+                        SenderName = x.sendername,
+                        Subject = x.subject,
+                        BodySnippet = x.body != null ?
+                            x.body.Length > 0 ?
+                                x.body.Substring(0, Math.Min(100, x.body.Length)) :
+                            null :
+                        null,
+                        ReceivedAt = x.receivedat,
+                        Headers = x.headers,
+                        IsRead = x.isread,
+                        IsStarred = x.isstarred,
+                        HasAttachments = x.hasattachments
+                    })
+                    .ToListAsync();
+
+                return inboxItems;
+            }
+            catch (Exception ex)
+            {
+                // Log the exception if you have logging configured
+                throw new Exception($"Error retrieving inbox: {ex.Message}");
+            }
+        }
 
         public async Task<InboxViewModel> GetEmailDetail(string MessageId, long userId)
         {
@@ -364,11 +398,12 @@ namespace GPTMailServer.Data.Repo
                 throw new Exception($"Error retrieving unread count for user ID {mailUserId}: {ex.Message}", ex);
             }
         }
-        public async Task<bool> MarkEmailAsStarred(long inboxId)
+        public async Task<bool> MarkEmailAsStarred(string inboxId)
         {
             try
             {
-                var email = await _context.Inboxes.FindAsync(inboxId);
+                var email = await _context.Inboxes.FirstOrDefaultAsync
+                    (x => x.messageid == inboxId);
                 if (email == null) return false;
                 email.isstarred = !email.isstarred; // Toggle starred status
                 await _context.SaveChangesAsync();

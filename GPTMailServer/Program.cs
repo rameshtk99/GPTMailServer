@@ -6,6 +6,7 @@ using GPTMailServer.Services.Receive;
 using GPTMailServer.Services.Send;
 using GPTMailServer.Services.SMTPServer;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 
 namespace GPTMailServer
@@ -32,7 +33,8 @@ namespace GPTMailServer
             builder.Services.AddScoped<LargeObjectService>();
             builder.Services.AddScoped<ReceiveMailInbox>();
             builder.Services.AddScoped<LogWriter>();
-            
+            builder.Services.AddHttpContextAccessor();
+
             // Add SMTP background service
             builder.Services.AddHostedService<SmtpServerBackgroundService>();
 
@@ -76,6 +78,19 @@ namespace GPTMailServer
                     options.LoginPath = "/Account/Login";
                     options.AccessDeniedPath = "/Account/AccessDenied";
                 });
+
+            // Configure Kestrel server options
+            builder.WebHost.ConfigureKestrel(serverOptions =>
+            {
+                serverOptions.Limits.MaxRequestBodySize = 25 * 1024 * 1024; // 25MB
+            });
+
+            // Configure Form options
+            builder.Services.Configure<FormOptions>(options =>
+            {
+                options.MultipartBodyLengthLimit = 25 * 1024 * 1024; // 25MB
+            });
+
 
             var app = builder.Build();
 

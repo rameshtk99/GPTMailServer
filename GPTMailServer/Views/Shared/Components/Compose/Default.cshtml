@@ -1,0 +1,320 @@
+﻿@model GPTMailServer.Models.ViewModel.ComposeViewModel
+
+<div id="composeModal" style="display:none;">
+	<div class="AD">
+		<div class="compose-header bg-light p-1 d-flex justify-content-between align-items-center">
+			<h6 class="mb-0">New Message</h6>
+			<div>
+				<button type="button" class="btn btn-sm btn-outline-secondary minimize-compose">
+					<i class="bi bi-dash"></i>
+				</button>
+				<button type="button" class="btn btn-sm btn-outline-secondary close-compose ms-1">
+					<i class="bi bi-x"></i>
+				</button>
+			</div>
+		</div>
+
+		<form id="composeForm" asp-action="SendEmail" method="post" enctype="multipart/form-data" class="compose-form">
+			<div class="compose-body p-1">
+				<input type="hidden" asp-for="SenderName" />
+				<input type="hidden" asp-for="Sender" />
+
+				<!-- Recipients Section -->
+				<div class="mb-2">
+					<div class="input-group mb-1 position-relative">
+						<span class="input-group-text">To</span>
+						<input type="text" asp-for="To" class="form-control recipient-input"
+							   placeholder="recipient@example.com" data-role="to" required>
+						<button type="button" id="toggleCcBccBtn"
+								class="btn btn-link p-0 text-decoration-none toggle-cc-bcc position-absolute end-0 me-2"
+								style="top: 50%; transform: translateY(-50%); z-index: 5;" data-bs-toggle="collapse"
+								data-bs-target="#ccBccFields" aria-expanded="false">
+							Add Cc/Bcc
+						</button>
+					</div>
+
+					<div class="collapse" id="ccBccFields">
+						<div class="input-group mb-2">
+							<span class="input-group-text">Cc</span>
+							<input type="text" asp-for="Cc" class="form-control recipient-input"
+								   placeholder="cc@example.com" data-role="cc">
+						</div>
+						<div class="input-group">
+							<span class="input-group-text">Bcc</span>
+							<input type="text" asp-for="Bcc" class="form-control recipient-input"
+								   placeholder="bcc@example.com" data-role="bcc">
+						</div>
+					</div>
+				</div>
+
+				<!-- Subject -->
+				<div class="mb-3">
+					<input type="text" asp-for="Subject" class="form-control subject-input" placeholder="Subject">
+				</div>
+
+				<!-- Email Body -->
+				<div class="mb-3">
+					<textarea asp-for="Body" class="form-control email-body" rows="8"
+							  style="min-height: 200px;"></textarea>
+				</div>
+
+				<!-- Attachments Container -->
+				<div class="mb-3" id="attachmentsContainer"></div>
+				<button type="submit" class="btn btn-primary me-2">
+					<i class="bi bi-send-fill"></i> Send
+				</button>
+				@* <button type="button" class="btn btn-outline-secondary me-2" id="attachFiles">
+					<i class="bi bi-paperclip"></i> Attach
+				</button> *@
+				<input type="file" id="fileInput" name="Attachments" multiple>
+
+				<button type="button" id="Discardbtn"
+						class="btn btn-outline-danger discard-draft position-absolute end-0 me-2">
+					<i class="bi bi-trash"></i> Discard
+				</button>
+
+			</div>
+
+			<!-- Footer (hidden by default, shown when dragged up) -->
+			<div class="compose-footer p-2 bg-light d-flex justify-content-between align-items-center"
+				 style="display:none;">
+			</div>
+		</form>
+	</div>
+</div>
+
+<style>
+	/* Compose Modal Styles */
+	#composeModal {
+		position: fixed;
+		bottom: 0;
+		right: 20px;
+		width: 600px;
+		max-width: 90vw;
+		background: white;
+		border-radius: 8px 8px 0 0;
+		box-shadow: 0 0 20px rgba(0, 0, 0, 0.2);
+		z-index: 1050;
+		display: none;
+		transition: transform 0.3s ease;
+		transform: translateY(100%);
+	}
+
+		#composeModal.show {
+			transform: translateY(0);
+		}
+
+		#composeModal.minimized {
+			height: 60px;
+			overflow: hidden;
+		}
+
+	.compose-container {
+		display: flex;
+		flex-direction: column;
+		height: 70vh;
+		max-height: 80vh;
+	}
+
+	.compose-header {
+		border-radius: 8px 8px 0 0;
+		user-select: none;
+		-webkit-user-drag: none;
+	}
+
+	.compose-body {
+		overflow-y: auto;
+		flex-grow: 1;
+		padding-bottom: 0;
+	}
+
+	.compose-footer {
+		border-top: 1px solid #e0e0e0;
+		flex-shrink: 0;
+		transition: all 0.3s ease;
+	}
+
+	/* Attachment Styles */
+	.attachment-item {
+		background: #f8f9fa;
+		border-radius: 4px;
+		padding: 5px 10px;
+		margin-bottom: 5px;
+		display: flex;
+		align-items: center;
+	}
+
+	.attachment-name {
+		flex-grow: 1;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.attachment-size {
+		font-size: 0.8rem;
+		color: #6c757d;
+		margin-left: 10px;
+	}
+
+	.remove-attachment {
+		color: #dc3545;
+		cursor: pointer;
+		margin-left: 10px;
+	}
+</style>
+
+<script>
+
+	document.addEventListener('DOMContentLoaded', function () {
+		let files
+		const modal = document.getElementById('composeModal');
+		const minimizeBtn = modal.querySelector('.minimize-compose');
+		let isMinimized = false;
+
+		// Open compose when clicking "New Mail"
+		document.getElementById('openCompose')?.addEventListener('click', function () {
+			modal.style.display = 'block';
+			setTimeout(() => {
+				modal.classList.add('show');
+			}, 10);
+		});
+
+		//Discard Button
+		document.getElementById("Discardbtn").addEventListener('click', function () {
+			closeComposeModal(modal)
+		});
+
+		// Close button
+		modal.querySelector('.close-compose')?.addEventListener('click', function () {
+			closeComposeModal(modal);
+		});
+
+		// Minimize/Maximize button
+		minimizeBtn?.addEventListener('click', function () {
+			if (isMinimized) {
+				// Maximize
+				modal.classList.remove('minimized');
+				this.innerHTML = '<i class="bi bi-dash"></i>';
+				isMinimized = false;
+			} else {
+				// Minimize
+				modal.classList.add('minimized');
+				this.innerHTML = '<i class="bi bi-window"></i>';
+				isMinimized = true;
+			}
+		});
+
+
+		fileInput.addEventListener('change', function () {
+			try {
+				files = this.files;
+				processFilesSequentially(files, 0);
+			} catch (error) {
+				console.error(error);
+				alert('Error processing files. Please try again.');
+			}
+		});
+		function processFilesSequentially(files, index) {
+			if (index >= files.length) return;
+			const file = files[index];
+			setTimeout(() => {
+				try {
+					if (file.size > 25 * 1024 * 1024) {
+						alert(`Skipping "${file.name}" - exceeds 25MB limit`);
+						return;
+					}
+					document.getElementById('attachmentsContainer').innerHTML = '';
+					for (let i = 0; i < files.length; i++) {
+						addAttachment(files[i]);
+					}
+				} catch (error) {
+					console.error('Error processing file:', file.name, error);
+				} finally {
+					processFilesSequentially(files, index + 1);
+				}
+			}, 100); // Small delay between files
+		}
+		// Form submission
+		document.getElementById('composeForm')?.addEventListener('submit', function (e) {
+			e.preventDefault();
+			const formData = new FormData(this);
+
+			fetch(this.action, {
+				method: 'POST',
+				body: formData,
+				headers: {
+					'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
+				}
+			})
+				.then(response => response.json())
+				.then(data => {
+					if (data.success) {
+						alert('Email sent successfully!');
+						resetComposeModal()
+					} else {
+						alert('Error: ' + (data.message || 'Failed to send email'));
+					}
+				})
+				.catch(error => {
+					console.error('Error:', error);
+					alert('An error occurred while sending the email.');
+				});
+
+		});
+
+		function addAttachment(file) {
+
+			const fileSize = formatFileSize(file.size);
+			const attachmentId = 'attachment-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+
+			const attachmentHtml = `
+				<div class="attachment-item" id="${attachmentId}">
+					<span class="attachment-name">${file.name}</span>
+					<span class="attachment-size">${fileSize}</span>
+					<span class="remove-attachment" onclick="document.getElementById('${attachmentId}').remove()">
+						<i class="bi bi-x-circle"></i>
+					</span>
+				</div>
+			`;
+			document.getElementById('attachmentsContainer').insertAdjacentHTML('beforeend', attachmentHtml);
+		}
+
+		function formatFileSize(bytes) {
+			if (bytes === 0) return '0 Bytes';
+			const k = 1024;
+			const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+			const i = Math.floor(Math.log(bytes) / Math.log(k));
+			return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+		}
+
+		function closeComposeModal(modal) {
+			if (shouldShowDiscardWarning()) {
+				if (!confirm('You have unsaved changes. Discard draft?')) return;
+			}
+			modal.classList.remove('show');
+			setTimeout(() => {
+				resetComposeModal()
+			}, 300);
+
+		}
+
+		function shouldShowDiscardWarning() {
+			return document.getElementById('Body').value ||
+				document.getElementById('To').value ||
+				document.getElementById('fileInput').value != ''
+		}
+		function resetComposeModal() {
+			document.getElementById('attachmentsContainer').innerHTML = '';
+			modal.style.display = 'none';
+			document.getElementById('Body').value = ''
+			document.getElementById('To').value = ''
+			document.getElementById('Cc').value = ''
+			document.getElementById('Bcc').value = ''
+			document.getElementById('Subject').value = ''
+			document.getElementById('fileInput').value = null
+
+
+		}
+	});
+</script>
