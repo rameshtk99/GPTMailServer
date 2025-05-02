@@ -347,18 +347,7 @@ namespace GPTMailServer.Controllers
         [Authorize]
         public async Task<IActionResult> SendEmail([FromForm] ComposeViewModel emailRequest )
         {
-            if (emailRequest.Attachments == null || !emailRequest.Attachments.Any())
-            {
-                Console.WriteLine("No attachments found.");
-            }
-            else {
-                foreach (var attachment in emailRequest.Attachments)
-                {
-                    Console.WriteLine($"Attachment: {attachment.FileName}");
-                }
-            }
-
-
+            
             var userName = User.Identity?.Name;
             var userEmail = User.FindFirstValue(ClaimTypes.Email);
             if (string.IsNullOrEmpty(userEmail))
