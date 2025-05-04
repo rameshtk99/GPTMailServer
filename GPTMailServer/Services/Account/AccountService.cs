@@ -1,4 +1,9 @@
-﻿using GPTMailServer.Data.Repo;
+﻿using System.Reflection.Metadata.Ecma335;
+using GPTMailServer.Data.Repo;
+using GPTMailServer.Models;
+using GPTMailServer.Models.ViewModel;
+using GPTMailServer.Services.Send;
+using Org.BouncyCastle.Asn1.Ocsp;
 using static GPTMailServer.Models.Helper;
 using static GPTMailServer.Models.MailDbModel;
 using static GPTMailServer.Models.ViewModel.AccountViewModel;
@@ -9,10 +14,12 @@ namespace GPTMailServer.Services.Account
     {
         private readonly AccountDB _accountDB;
         private readonly Encryption _encryption;
-        public AccountService(AccountDB accountDB, Encryption encryption)
+        private readonly SendMail _sendMail;
+        public AccountService(AccountDB accountDB, Encryption encryption, SendMail sendMail)
         {
             _accountDB = accountDB;
             _encryption = encryption;
+            _sendMail = sendMail;
         }
         public async Task<DataResult> CreateMailUser(RegisterViewModel email)
         {
@@ -85,6 +92,11 @@ namespace GPTMailServer.Services.Account
             var result = await _accountDB.GetTrashbox(mailUserId);
             return result;
         }
+        public async Task<List<InboxViewModel>> GetSentbox(long mailUserId)
+        {
+            var result = await _accountDB.GetTrashbox(mailUserId);
+            return result;
+        }
         public async Task<List<InboxViewModel>> GetStarredBox(long mailUserId)
         {
             var result = await _accountDB.GetStarredBox(mailUserId);
@@ -133,5 +145,28 @@ namespace GPTMailServer.Services.Account
             return result;
         }
 
+        public async Task<bool> SendEmailAsyc(ComposeViewModel emailData)
+        {
+            var dynamicMailRequest = new DynamicMailRequest
+            {
+                Sender = emailData.Sender,
+                SenderName = emailData.SenderName,
+                Recipient = emailData.To,
+                ccRecipient = emailData.Cc,
+                bccRecipient = emailData.Bcc,
+                Subject = emailData.Subject,
+                Body = emailData.Body,
+                Attachments = emailData.Attachments
+            };
+            var result = await _sendMail.SendDynamicEmailAsyc(dynamicMailRequest);
+            if (result.IsSuccess == true)
+            {
+                return true;
+            }
+            else
+            {
+                return false;
+            }
+        }
     }
 }

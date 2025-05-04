@@ -296,7 +296,7 @@ namespace GPTMailServer.Controllers
                 return RedirectToAction("Login", "Account");
             }
 
-            var sentItems = await _accService.GetTrashbox(userId)
+            var sentItems = await _accService.GetSentbox(userId)
                 ?? new List<InboxViewModel>();
 
             return View(sentItems);
@@ -356,6 +356,7 @@ namespace GPTMailServer.Controllers
                 return RedirectToAction("Login", "Account");
             }
 
+            
             if (emailRequest.To != null)
             {
                 emailRequest.To = emailRequest.To
@@ -400,14 +401,28 @@ namespace GPTMailServer.Controllers
 
             try
             {
-                //await _sendMail.SendDynamicEmailAsyc(emailRequest);
+                bool isSent = false;
+                
+                isSent = await _accService.SendEmailAsyc(emailRequest);
 
-                return Json(new
+                if (!isSent)
                 {
-                    success = true,
-                    message = $"Email sent to {string.Join(", ", "To")} successfully."
-                });
-            }
+                    return Json(new
+                    {
+                        success = false,
+                        message = "Failed to send email."
+                    });
+                }
+                else
+                {
+                    // Successfully sent, redirect back to Inbox or wherever you want
+                    return Json(new
+                    {
+                        success = true,
+                        message = "Email sent successfully."
+                    });
+                }
+                               }
             catch (Exception ex)
             {
                 return Json(new

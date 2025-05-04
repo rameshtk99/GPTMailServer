@@ -50,22 +50,42 @@ namespace GPTMailServer.Data
                       .HasConversion(
                           v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
                           v => JsonSerializer.Deserialize<Dictionary<string, string>>(v, (JsonSerializerOptions?)null)!);
+
             });
 
+            modelBuilder.Entity<SentBox>(entity =>
+            {
+                entity.Property(i => i.headers).HasColumnType("jsonb")
+                        .HasConversion(
+                            v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
+                                  v => JsonSerializer.Deserialize<Dictionary<string, string>>(v, (JsonSerializerOptions?)null)!);
 
+            });
+            modelBuilder.Entity<SentBoxRecipient>().HasOne<SentBox>().WithMany(s => s.Recipients)
+                        .HasForeignKey(r => r.sentboxid).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<SentBoxAttachment>().HasOne<SentBox>().WithMany(s => s.Attachments)
+                        .HasForeignKey(r => r.sentboxid).OnDelete(DeleteBehavior.Cascade);
 
             // Configure other relationships...
             //modelBuilder.Entity<MailUser>(entity => { entity.HasKey(u => u.mailuserid); });
             modelBuilder.Entity<InboxAttachment>(entity => { entity.HasKey(u => u.inboxattachmentsid); });
             modelBuilder.Entity<DraftBoxAttachment>(entity => { entity.HasKey(u => u.DraftBoxAttachmentsId); });
             modelBuilder.Entity<DraftsBoxRecipient>(entity => { entity.HasKey(u => u.DraftsBoxRecipientsId); });
-            modelBuilder.Entity<SentBoxAttachment>(entity => { entity.HasKey(u => u.SentBoxAttachmentsId); });
-            modelBuilder.Entity<SentBoxRecipient>(entity => { entity.HasKey(u => u.SentBoxRecipientsId); });
+            modelBuilder.Entity<SentBoxAttachment>(entity => { entity.HasKey(u => u.sentboxattachmentsid); });
+            modelBuilder.Entity<SentBoxRecipient>(entity => { entity.HasKey(u => u.sentboxrecipientsid); });
             modelBuilder.Entity<MailUser>().ToTable("mailuser");
             modelBuilder.Entity<MailUser>() .Property(p => p.mailuserid) .HasIdentityOptions(startValue: 1, incrementBy: 1);
             modelBuilder.Entity<Inbox>().ToTable("inbox");
             modelBuilder.Entity<InboxAttachment>().ToTable("inboxattachment");
 
+            modelBuilder.Entity<SentBox>().ToTable("sentbox");
+            modelBuilder.Entity<SentBoxAttachment>().ToTable("sentboxattachments");
+            modelBuilder.Entity<SentBoxRecipient>().ToTable("sentboxrecipients");
+
+            modelBuilder.Entity<DraftsBox>().ToTable("draftsbox");
+            modelBuilder.Entity<DraftsBoxRecipient>().ToTable("draftsboxrecipient");
+            modelBuilder.Entity<DraftBoxAttachment>().ToTable("draftboxattachment");
+            modelBuilder.Entity<DomainList>().ToTable("domainlist");
 
         }
     }

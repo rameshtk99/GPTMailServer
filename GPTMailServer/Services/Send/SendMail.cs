@@ -6,6 +6,7 @@ using MailKit.Net.Smtp;
 using MailKit.Security;
 using System.Text;
 using System.Data;
+using GPTMailServer.Data.Repo;
 
 
 namespace GPTMailServer.Services.Send
@@ -15,10 +16,12 @@ namespace GPTMailServer.Services.Send
        
         private readonly ILogger<SendMail> _logger;
         private readonly KeySignManager _keySignManager;
-        public SendMail( ILogger<SendMail> logger, KeySignManager keySignManager)
+        private readonly AccountDB _accountDB;
+        public SendMail( ILogger<SendMail> logger, KeySignManager keySignManager, AccountDB accountDB)
         {
             _logger = logger;
             _keySignManager = keySignManager;
+            _accountDB = accountDB;
         }
 
         public async Task<DataResult<EmailRequest>> SendEmailAsync(EmailRequest emailRequest)
@@ -256,6 +259,7 @@ namespace GPTMailServer.Services.Send
 
             await DynamicRelayEmailAsync (senderName, emailRequest.Sender, emailRequest.Recipient, emailRequest.ccRecipient, emailRequest.bccRecipient, rawMessage);
 
+
             return new DataResult<DynamicMailRequest>
             {
                 IsSuccess = true,
@@ -287,10 +291,7 @@ namespace GPTMailServer.Services.Send
             var ccList = new List<dynamic>();
             if (ccRecipients != null) ccList.Add(ccRecipients);
 
-            //// Add an attachment
-            //Attachment attachment = new Attachment("path/to/your/file.txt");
-            //message.Attachments.Add(attachment);
-
+            
             var message = ParseMimeMessage(senderName, senderEmail, recipientList, ccList, rawMessage);
 
 
@@ -299,11 +300,24 @@ namespace GPTMailServer.Services.Send
             if (signedMessage.Result == null)
             {
                 errorMessages.AppendLine($"Failed to sign the message.");
-                //allEmailsSent = false;
                 return;
             }
 
-            // NOTE: Do NOT add Bcc recipients to the headers if you want to hide them.
+            if(senderEmail==null)
+            {
+                return;
+            }
+            long isSaved = await _accountDB.SaveSentMailintoDB(message, senderEmail);
+            //long isSaved = await _accountDB.SaveSentMailintoDB(await signedMessage, senderEmail);
+
+
+            if (isSaved == 0)
+            {
+                errorMessages.AppendLine($"Failed to save the message into the database.");
+                return;
+            }
+            // add code to remove bcc from header
+            signedMessage.Result.Bcc.Clear();
 
             foreach (var domainGroup in allRecipients)
             {
@@ -316,7 +330,6 @@ namespace GPTMailServer.Services.Send
                     if (mxRecord == null)
                     {
                         errorMessages.AppendLine($"No MX records found for domain: {domain}");
-              //          allEmailsSent = false;
                         continue;
                     }
 
@@ -325,7 +338,6 @@ namespace GPTMailServer.Services.Send
                         if (!await ConnectWithRetryAsync(smtpClient, mxRecord))
                         {
                             errorMessages.AppendLine($"Failed to connect to {mxRecord} for domain {domain}.");
-                //            allEmailsSent = false;
                             continue;
                         }
 
@@ -334,8 +346,8 @@ namespace GPTMailServer.Services.Send
                             try
                             {
                                 var envelopeRecipient = new MailboxAddress("", recipient.Mailbox.Address);
-
-                             // send email without signing
+                                //var emailaddress = recipient.Mailbox.Address;
+                                // send email without signing
                                 //await smtpClient.SendAsync(
                                 //message, // MIME message with headers only showing To/Cc 
                                 //new MailboxAddress(senderName, senderEmail), // Envelope sender
@@ -343,7 +355,7 @@ namespace GPTMailServer.Services.Send
                                 //CancellationToken.None
                                 // With this corrected line:
 
-                             // Send the signed message
+                                // Send the signed message
                                 await smtpClient.SendAsync(
                                     FormatOptions.Default, // Specify the format options
                                     signedMessage.Result,  // Use the result of the Task<MimeMessage>
@@ -352,7 +364,7 @@ namespace GPTMailServer.Services.Send
                                     CancellationToken.None
                                 );
 
-
+                                await _accountDB.UpdateDeliveryReport(isSaved, recipient.Mailbox.Address);
                                 Console.WriteLine($"Email sent to {envelopeRecipient} via {mxRecord}");
 
                             }
@@ -360,13 +372,11 @@ namespace GPTMailServer.Services.Send
                             {
                                 errorMessages.AppendLine($"Failed sending to domain {recipient}");
                                 Console.WriteLine($"Failed sending to domain {recipient}: {ex.Message}");
-                                //allEmailsSent = false;
                                 continue;
                             }
                         }
                         await smtpClient.DisconnectAsync(true);
                     }
-                    
                 }
                 catch (Exception ex)
                 {
@@ -379,7 +389,8 @@ namespace GPTMailServer.Services.Send
             return;
         }
 
-        //required private methods
+        
+        
         private SmtpServer.Protocol.SmtpReplyCode MapSmtpStatusCode(SmtpStatusCode statusCode)
         {
             // Map MailKit's SmtpStatusCode to SmtpServer's SmtpReplyCode
@@ -444,13 +455,15 @@ namespace GPTMailServer.Services.Send
             }
             return false;
         }
+        // Fix for the CS1061 error: Replace the incorrect usage of 'Content' with the correct way to access the file content in 'IFormFile'.
+
+        // Updated code in the BuildRawEmail method:
         private string BuildRawEmail(DynamicMailRequest emailRequest)
         {
             var message = new MimeMessage();
 
-
+            // From
             message.From.Add(new MailboxAddress(emailRequest.SenderName?.ToString(), emailRequest.Sender));
-            //message.From.Add(new MailboxAddress(emailRequest.SenderName, emailRequest.Sender));
 
             // To Recipients
             if (emailRequest.Recipient != null)
@@ -482,11 +495,28 @@ namespace GPTMailServer.Services.Send
             // Subject
             message.Subject = emailRequest.Subject;
 
-            // Body
+            // Body and Attachments
             var bodyBuilder = new BodyBuilder
             {
                 HtmlBody = emailRequest.Body
             };
+
+            // Add attachments if they exist
+            if (emailRequest.Attachments != null && emailRequest.Attachments.Any())
+            {
+                foreach (var attachment in emailRequest.Attachments)
+                {
+                    if (attachment.Length > 0) // Check if the file has content
+                    {
+                        using (var stream = attachment.OpenReadStream())
+                        {
+                            var memoryStream = new MemoryStream();
+                            stream.CopyTo(memoryStream);
+                            bodyBuilder.Attachments.Add(attachment.FileName, memoryStream.ToArray(), ContentType.Parse(attachment.ContentType ?? "application/octet-stream"));
+                        }
+                    }
+                }
+            }
 
             message.Body = bodyBuilder.ToMessageBody();
 

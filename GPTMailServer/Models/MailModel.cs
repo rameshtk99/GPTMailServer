@@ -50,6 +50,8 @@ namespace GPTMailServer.Models
         public string? Subject { get; set; }
 
         public string? Body { get; set; }
+
+        public List<IFormFile>? Attachments { get; set; } = new List<IFormFile>();
     }
 
     public class SingleOrArrayConverter<T> : JsonConverter<List<T>>

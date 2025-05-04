@@ -1,11 +1,12 @@
 ﻿using System.Data;
-using System.Text;
 using GPTMailServer.Models.ViewModel;
 using GPTMailServer.Services;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using MimeKit;
 using Npgsql;
+using Org.BouncyCastle.Cms;
 using static GPTMailServer.Models.Helper;
 using static GPTMailServer.Models.MailDbModel;
 using static GPTMailServer.Models.ViewModel.AccountViewModel;
@@ -16,19 +17,19 @@ namespace GPTMailServer.Data.Repo
     {
         private readonly MailDbContext _context;
         private readonly Encryption _encryption;
-        public AccountDB(MailDbContext context, Encryption encryption)
+        private readonly IConfiguration _config;
+        public AccountDB(MailDbContext context, Encryption encryption, IConfiguration config)
         {
             _context = context;
             _encryption = encryption;
+            _config = config;
         }
-        
+
         public async Task<bool> IsEmailRegistered(string email)
         {
             return await _context.MailUsers
                 .AnyAsync(u => u.emailaddress == email && !u.isdelete);
         }
-
-
         public async Task<DataResult> CreateMailUser(MailUser newUser)
         {
             var result = new DataResult();
@@ -449,6 +450,183 @@ namespace GPTMailServer.Data.Repo
             }
         }
 
+        public async Task<long> SaveSentMailintoDB(MimeMessage message, string email)
+        { 
+            var userData = await GetUserData(email);
+            if (userData.MailUserId == null)
+            {
+                Console.WriteLine($"User not found for email: {email}");
+                return 0;
+            }
+            var userId = (long)userData.MailUserId;
+            // Check if the message is already in the database
+            var existingMessage = await _context.SentBoxs
+                .FirstOrDefaultAsync(x => x.messageid == message.MessageId && x.mailuserid == userData.MailUserId);
+            if (existingMessage != null)
+            {
+                return existingMessage.sentboxid;
+            }
+            // Create a new SentBox entry
+            var sentMail = new SentBox
+            {
+                subject = message.Subject,
+                body = message.TextBody ?? message.HtmlBody,
+                sentat = message.Date.UtcDateTime,
+                messageid = message.MessageId,
+                inreplyto = message.InReplyTo,
+                threadid = message.MessageId, 
+                hasattachments = message.Attachments.Any(),
+                mailuserid =  userId,
+                deliverystatus = "P",
+                headers = message.Headers.ToDictionary(h => h.Field, h => h.Value)
 
+            };
+
+            // Process recipients
+            sentMail.Recipients = new List<SentBoxRecipient>();
+
+            // Add To recipients
+            foreach (var to in message.To.Mailboxes)
+            {
+                sentMail.Recipients.Add(new SentBoxRecipient
+                {
+                    email = to.Address,
+                    name = to.Name,
+                    type = "to",
+                    deliverystatus = "pending"
+                });
+            }
+
+            // Add CC recipients
+            foreach (var cc in message.Cc.Mailboxes)
+            {
+                sentMail.Recipients.Add(new SentBoxRecipient
+                {
+                    email = cc.Address,
+                    name = cc.Name,
+                    type = "cc",
+                    deliverystatus = "pending"
+                });
+            }
+
+            // Add BCC recipients (if any)
+            foreach (var bcc in message.Bcc.Mailboxes)
+            {
+                sentMail.Recipients.Add(new SentBoxRecipient
+                {
+                    email = bcc.Address,
+                    name = bcc.Name,
+                    type = "bcc",
+                    deliverystatus = "pending"
+                });
+            }
+
+            // Process attachments if any
+            if (message.Attachments.Any())
+            {
+                sentMail.Attachments = new List<SentBoxAttachment>();
+                var folder = _config["FileLocation:Sent"];
+                if (string.IsNullOrEmpty(folder))
+                {
+                    Console.WriteLine("File location for Sent is not configured.");
+                    return 0;
+                }
+                var emailFolder = Path.Combine(folder, message.MessageId);
+                Directory.CreateDirectory(emailFolder);
+
+                foreach (var attachment in message.Attachments)
+                {
+                    var fileName = attachment.ContentDisposition?.FileName ?? attachment.ContentType.Name;
+                    var filepath = Path.Combine(emailFolder, fileName);
+                    if (File.Exists(filepath))
+                    {
+                        fileName = $"{Path.GetFileNameWithoutExtension(fileName)}_{ Guid.NewGuid()}{ Path.GetExtension(fileName)}";
+                        filepath = Path.Combine(emailFolder, fileName);
+                    }
+
+
+                    if (attachment is MimePart mimePart)
+                    {
+                        // this code save the file into disk
+                        using (var stream = File.Create(filepath))
+                        {
+                            await mimePart.Content.DecodeToAsync(stream);
+                        }
+                        var fileInfo = new FileInfo(filepath);
+
+                        // this code save the file info in database.
+                        sentMail.Attachments.Add(new SentBoxAttachment
+                        {
+                            filename = fileName,
+                            contenttype = mimePart.ContentType.MimeType,
+                            filesize = fileInfo.Length,
+                            isinline = !attachment.IsAttachment,
+                            contentid = mimePart.ContentId,
+                            filepath = filepath
+                        });
+                    }
+                    else
+                    {
+                        Console.WriteLine($"Attachment {fileName} is not a MimePart (possibly embedded).");
+                    }
+                }
+            }
+
+            // Save to database
+            // using Entity Framework Core
+            using (var transaction = await _context.Database.BeginTransactionAsync(
+                    System.Data.IsolationLevel.ReadCommitted))
+            try
+            {
+                await _context.SentBoxs.AddAsync(sentMail);
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+                return sentMail.sentboxid;
+                //return SentBoxs;
+                }
+            catch (DbUpdateException ex)
+            {
+                    Console.WriteLine($"Error saving email to database: {ex.Message}");
+                    await transaction.RollbackAsync();
+                    return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Unexpected error: {ex.Message}");
+                await transaction.RollbackAsync();
+                return 0;
+            }
+        }
+
+        public async Task UpdateDeliveryReport(long isSaved, string email)
+        {
+            try
+            {
+                using var transaction = await _context.Database.BeginTransactionAsync();
+
+                var recipient = await _context.SentBoxRecipients.FirstOrDefaultAsync
+                                           (x => x.sentboxid == isSaved && x.email == email);
+                if (recipient != null)
+                {
+                    recipient.deliverystatus = "sent";
+                }
+                
+                var sentBox = await _context.SentBoxs.FirstOrDefaultAsync
+                                            (x => x.sentboxid == isSaved);
+                if (sentBox != null)
+                {
+                    sentBox.deliverystatus = "sent";
+                }
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+            }
+            catch (Exception ex)
+            {
+                // Log the exception if you have logging configured
+                Console.WriteLine($"Error updating delivery report: {ex.Message}");
+                //throw new Exception($"Error marking email as read: {ex.Message}");
+            }
+        }
     }
 }

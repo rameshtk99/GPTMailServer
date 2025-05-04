@@ -20,11 +20,11 @@
 				<input type="hidden" asp-for="Sender" />
 
 				<!-- Recipients Section -->
-				<div class="mb-2">
+				<div class="mb-2" id="toFileds">
 					<div class="input-group mb-1 position-relative">
 						<span class="input-group-text">To</span>
 						<input type="text" asp-for="To" class="form-control recipient-input"
-							   placeholder="recipient@example.com" data-role="to" required>
+							   placeholder="recipient@example.com" data-role="to">
 						<button type="button" id="toggleCcBccBtn"
 								class="btn btn-link p-0 text-decoration-none toggle-cc-bcc position-absolute end-0 me-2"
 								style="top: 50%; transform: translateY(-50%); z-index: 5;" data-bs-toggle="collapse"
@@ -60,12 +60,10 @@
 
 				<!-- Attachments Container -->
 				<div class="mb-3" id="attachmentsContainer"></div>
-				<button type="submit" class="btn btn-primary me-2">
+				<button type="submit" id="sendBtn" class="btn btn-primary me-2">
 					<i class="bi bi-send-fill"></i> Send
 				</button>
-				@* <button type="button" class="btn btn-outline-secondary me-2" id="attachFiles">
-					<i class="bi bi-paperclip"></i> Attach
-				</button> *@
+				
 				<input type="file" id="fileInput" name="Attachments" multiple>
 
 				<button type="button" id="Discardbtn"
@@ -84,7 +82,6 @@
 </div>
 
 <style>
-
 	/* Compose Modal Styles */
 	#composeModal {
 		position: fixed;
@@ -163,212 +160,197 @@
 		cursor: pointer;
 		margin-left: 10px;
 	}
-
 </style>
 
 <script>
-    document.addEventListener('DOMContentLoaded', function () {
-        const modal = document.getElementById('composeModal');
-        const minimizeBtn = modal.querySelector('.minimize-compose');
-        const fileInput = document.getElementById('fileInput');
-        const attachmentsContainer = document.getElementById('attachmentsContainer');
-        let isMinimized = false;
-        let files = [];
-        let submitBtnOriginalHTML = null; // Store original button HTML globally
 
-        // Store original button HTML when DOM loads
-        const submitBtn = document.querySelector('#composeForm button[type="submit"]');
-        if (submitBtn) {
-            submitBtnOriginalHTML = submitBtn.innerHTML;
-        }
+	document.addEventListener('DOMContentLoaded', function () {
+		let files
+		const modal = document.getElementById('composeModal');
+		const minimizeBtn = modal.querySelector('.minimize-compose');
+		let isMinimized = false;
 
-        // Open compose when clicking "New Mail"
-        document.getElementById('openCompose')?.addEventListener('click', function () {
-            openComposeModal();
-        });
+		// Open compose when clicking "New Mail"
+		document.getElementById('openCompose')?.addEventListener('click', function () {
+			modal.style.display = 'block';
+			setTimeout(() => {
+				modal.classList.add('show');
+			}, 10);
+		});
 
-        // Discard Button
-        document.getElementById("Discardbtn")?.addEventListener('click', function () {
-            closeComposeModal();
-        });
+		//Discard Button
+		document.getElementById("Discardbtn").addEventListener('click', function () {
+			closeComposeModal(modal)
+		});
 
-        // Close button
-        modal.querySelector('.close-compose')?.addEventListener('click', function () {
-            closeComposeModal();
-        });
+		// Close button
+		modal.querySelector('.close-compose')?.addEventListener('click', function () {
+			closeComposeModal(modal);
+		});
 
-        // Minimize/Maximize button
-        minimizeBtn?.addEventListener('click', function () {
-            toggleMinimize();
-        });
+		// Minimize/Maximize button
+		minimizeBtn?.addEventListener('click', function () {
+			if (isMinimized) {
+				// Maximize
+				modal.classList.remove('minimized');
+				this.innerHTML = '<i class="bi bi-dash"></i>';
+				isMinimized = false;
+			} else {
+				// Minimize
+				modal.classList.add('minimized');
+				this.innerHTML = '<i class="bi bi-window"></i>';
+				isMinimized = true;
+			}
+		});
 
-        // File input handling
-        fileInput?.addEventListener('change', function () {
-            handleFileSelection(this.files);
-        });
 
-        // Drag and drop support
-        modal?.addEventListener('dragover', function(e) {
-            e.preventDefault();
-            this.classList.add('drag-over');
-        });
+		fileInput.addEventListener('change', function () {
+			try {
+				files = this.files;
+				processFilesSequentially(files, 0);
+			} catch (error) {
+				console.error(error);
+				alert('Error processing files. Please try again.');
+			}
+		});
+		function processFilesSequentially(files, index) {
+			if (index >= files.length) return;
+			const file = files[index];
+			setTimeout(() => {
+				try {
+					if (file.size > 25 * 1024 * 1024) {
+						alert(`Skipping "${file.name}" - exceeds 25MB limit`);
+						return;
+					}
+					document.getElementById('attachmentsContainer').innerHTML = '';
+					for (let i = 0; i < files.length; i++) {
+						addAttachment(files[i]);
+					}
+				} catch (error) {
+					console.error('Error processing file:', file.name, error);
+				} finally {
+					processFilesSequentially(files, index + 1);
+				}
+			}, 100); // Small delay between files
+		}
+		
+		// Form submission
+		document.getElementById('composeForm')?.addEventListener('submit', function (e) {
+			e.preventDefault();
+			const form = this;
 
-        modal?.addEventListener('dragleave', function() {
-            this.classList.remove('drag-over');
-        });
+			const toVal = form.querySelector('[name="To"]').value.trim();
+			const ccVal = form.querySelector('[name="Cc"]').value.trim();
+			const bccVal = form.querySelector('[name="Bcc"]').value.trim();
+			if (!toVal && !ccVal && !bccVal) {
+				alert('Please enter at least one recipient in To, Cc, or Bcc.');
+				return
+			}
 
-        modal?.addEventListener('drop', function(e) {
-            e.preventDefault();
-            this.classList.remove('drag-over');
-            if (e.dataTransfer.files.length) {
-                handleFileSelection(e.dataTransfer.files);
-            }
-        });
+			const sendBtn = form.querySelector('#sendBtn');
+			sendBtn.disabled = true;
+			const originalText = sendBtn.textContent;
+			sendBtn.textContent = 'Sending...';
+			const formData = new FormData(form);
 
-        // Form submission
-        document.getElementById('composeForm')?.addEventListener('submit', function (e) {
-            e.preventDefault();
-            submitForm();
-        });
+			// Replace default To, Cc, Bcc with split values
+			['To', 'Cc', 'Bcc'].forEach(field => {
+				const input = form.querySelector(`[name="${field}"]`);
+				if (input) {
+					const emails = input.value
+						.split(/[ ,]+/)
+						.map(e => e.trim())
+						.filter(e => e !== '');
 
-        function openComposeModal() {
-            modal.style.display = 'block';
-            setTimeout(() => {
-                modal.classList.add('show');
-            }, 10);
-        }
+					// Remove original entry and append each email separately
+					formData.delete(field);
+					emails.forEach(email => {
+						formData.append(field, email);
+					});
+				}
+			});
+			// fininsh added codes 
 
-        function closeComposeModal() {
-            if (shouldShowDiscardWarning()) {
-                if (!confirm('You have unsaved changes. Discard draft?')) return;
-            }
-            modal.classList.remove('show');
-            setTimeout(() => {
-                resetComposeModal();
-            }, 300);
-        }
+			fetch(this.action, {
+				method: 'POST',
+				body: formData,
+				headers: {
+					'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
+				}
+			})
+				.then(response => response.json())
+				.then(data => {
+					if (data.success) {
+						alert('Email sent successfully!');
+						resetComposeModal()
+						sendBtn.disabled = false;
+						sendBtn.textContent = originalText;
+					} else {
+						alert('Error: ' + (data.message || 'Failed to send email'));
+						sendBtn.disabled = false;
+						sendBtn.textContent = originalText;
+					}
+				})
+				.catch(error => {
+					console.error('Error:', error);
+					alert('An error occurred while sending the email.');
+					sendBtn.disabled = false;
+					sendBtn.textContent = originalText;
+				});
 
-        function toggleMinimize() {
-            if (isMinimized) {
-                // Maximize
-                modal.classList.remove('minimized');
-                minimizeBtn.innerHTML = '<i class="bi bi-dash"></i>';
-                isMinimized = false;
-            } else {
-                // Minimize
-                modal.classList.add('minimized');
-                minimizeBtn.innerHTML = '<i class="bi bi-window"></i>';
-                isMinimized = true;
-            }
-        }
+		});
 
-        function handleFileSelection(selectedFiles) {
-            files = Array.from(selectedFiles);
-            attachmentsContainer.innerHTML = '';
+		function addAttachment(file) {
 
-            files.forEach(file => {
-                if (file.size > 25 * 1024 * 1024) {
-                    alert(`Skipping "${file.name}" - exceeds 25MB limit`);
-                    return;
-                }
-                addAttachment(file);
-            });
-        }
+			const fileSize = formatFileSize(file.size);
+			const attachmentId = 'attachment-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
 
-        function addAttachment(file) {
-            const fileSize = formatFileSize(file.size);
-            const attachmentId = 'attachment-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+			const attachmentHtml = `
+				<div class="attachment-item" id="${attachmentId}">
+					<span class="attachment-name">${file.name}</span>
+					<span class="attachment-size">${fileSize}</span>
+					<span class="remove-attachment" onclick="document.getElementById('${attachmentId}').remove()">
+						<i class="bi bi-x-circle"></i>
+					</span>
+				</div>
+			`;
+			document.getElementById('attachmentsContainer').insertAdjacentHTML('beforeend', attachmentHtml);
+		}
 
-            const attachmentHtml = `
-                <div class="attachment-item" id="${attachmentId}">
-                    <span class="attachment-name">${file.name}</span>
-                    <span class="attachment-size">${fileSize}</span>
-                    <span class="remove-attachment" data-file-id="${attachmentId}">
-                        <i class="bi bi-x-circle"></i>
-                    </span>
-                </div>
-            `;
-            attachmentsContainer.insertAdjacentHTML('beforeend', attachmentHtml);
+		function formatFileSize(bytes) {
+			if (bytes === 0) return '0 Bytes';
+			const k = 1024;
+			const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+			const i = Math.floor(Math.log(bytes) / Math.log(k));
+			return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+		}
 
-            // Add event listener for the remove button
-            document.querySelector(`[data-file-id="${attachmentId}"]`).addEventListener('click', function() {
-                removeAttachment(attachmentId, file.name);
-            });
-        }
+		function closeComposeModal(modal) {
+			if (shouldShowDiscardWarning()) {
+				if (!confirm('You have unsaved changes. Discard draft?')) return;
+			}
+			modal.classList.remove('show');
+			setTimeout(() => {
+				resetComposeModal()
+			}, 300);
 
-        function removeAttachment(id, fileName) {
-            document.getElementById(id)?.remove();
-            files = files.filter(f => f.name !== fileName);
-        }
+		}
 
-        function formatFileSize(bytes) {
-            if (bytes === 0) return '0 Bytes';
-            const k = 1024;
-            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-            const i = Math.floor(Math.log(bytes) / Math.log(k));
-            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-        }
+		function shouldShowDiscardWarning() {
+			return document.getElementById('Body').value ||
+				document.getElementById('To').value ||
+				document.getElementById('fileInput').value != ''
+		}
+		function resetComposeModal() {
+			document.getElementById('attachmentsContainer').innerHTML = '';
+			modal.style.display = 'none';
+			document.getElementById('Body').value = ''
+			document.getElementById('To').value = ''
+			document.getElementById('Cc').value = ''
+			document.getElementById('Bcc').value = ''
+			document.getElementById('Subject').value = ''
+			document.getElementById('fileInput').value = null
 
-        async function submitForm() {
-            const form = document.getElementById('composeForm');
-            const formData = new FormData(form);
-            const submitBtn = form.querySelector('button[type="submit"]');
-
-            if (!submitBtn || !submitBtnOriginalHTML) return;
-
-            try {
-                // Show loading state
-                submitBtn.innerHTML = '<i class="bi bi-arrow-repeat spin"></i> Sending...';
-                submitBtn.disabled = true;
-
-                // Add all files to FormData
-                files.forEach(file => {
-                    formData.append('Attachments', file);
-                });
-
-                const response = await fetch(form.action, {
-                    method: 'POST',
-                    body: formData,
-                    headers: {
-                        'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]')?.value
-                    }
-                });
-
-                const data = await response.json();
-
-                if (data.success) {
-                    showToast('Email sent successfully!', 'success');
-                    resetComposeModal();
-                } else {
-                    showToast(data.message || 'Failed to send email', 'error');
-                }
-            } catch (error) {
-                console.error('Error:', error);
-                showToast('An error occurred while sending the email.', 'error');
-            } finally {
-                // Always reset button to original state
-                submitBtn.innerHTML = submitBtnOriginalHTML;
-                submitBtn.disabled = false;
-            }
-        }
-
-        function showToast(message, type) {
-            // Replace with your actual toast implementation
-            console.log(`${type}: ${message}`);
-            alert(message); // Temporary fallback
-        }
-
-        function shouldShowDiscardWarning() {
-            return document.getElementById('Body')?.value ||
-                document.getElementById('To')?.value ||
-                files.length > 0;
-        }
-
-        function resetComposeModal() {
-            document.getElementById('attachmentsContainer').innerHTML = '';
-            document.getElementById('composeForm')?.reset();
-            files = [];
-            modal.style.display = 'none';
-        }
-    });
+		}
+	});
 </script>
