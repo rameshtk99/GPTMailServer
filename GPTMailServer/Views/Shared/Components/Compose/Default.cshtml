@@ -1,7 +1,9 @@
 ﻿@model GPTMailServer.Models.ViewModel.ComposeViewModel
 
 <div id="composeModal" style="display:none;">
-	<div class="AD">
+	<div class="AD d-flex flex-column" style="height: 90vh; max-height: 90vh;">
+
+		<!-- Header -->
 		<div class="compose-header bg-light p-1 d-flex justify-content-between align-items-center">
 			<h6 class="mb-0">New Message</h6>
 			<div>
@@ -14,13 +16,17 @@
 			</div>
 		</div>
 
-		<form id="composeForm" asp-action="SendEmail" method="post" enctype="multipart/form-data" class="compose-form">
-			<div class="compose-body p-1">
+		<!-- Form -->
+		<form id="composeForm" asp-action="SendEmail" method="post" enctype="multipart/form-data"
+			  class="compose-form d-flex flex-column flex-grow-1">
+
+			<!-- Scrollable Body -->
+			<div class="compose-body p-2" style="max-height:70vh; overflow-y: auto; flex-grow: 1;">
 				<input type="hidden" asp-for="SenderName" />
 				<input type="hidden" asp-for="Sender" />
 
 				<!-- Recipients Section -->
-				<div class="mb-2" id="toFileds">
+				<div class="mb-1" id="toFields">
 					<div class="input-group mb-1 position-relative">
 						<span class="input-group-text">To</span>
 						<input type="text" asp-for="To" class="form-control recipient-input"
@@ -34,7 +40,7 @@
 					</div>
 
 					<div class="collapse" id="ccBccFields">
-						<div class="input-group mb-2">
+						<div class="input-group mb-1">
 							<span class="input-group-text">Cc</span>
 							<input type="text" asp-for="Cc" class="form-control recipient-input"
 								   placeholder="cc@example.com" data-role="cc">
@@ -48,38 +54,38 @@
 				</div>
 
 				<!-- Subject -->
-				<div class="mb-3">
+				<div class="mb-1">
 					<input type="text" asp-for="Subject" class="form-control subject-input" placeholder="Subject">
 				</div>
 
 				<!-- Email Body -->
-				<div class="mb-3">
-					<textarea asp-for="Body" class="form-control email-body" rows="8"
+				<div class="mb-1">
+					<textarea asp-for="Body" class="form-control email-body" rows="10"
 							  style="min-height: 200px;"></textarea>
 				</div>
 
-				<!-- Attachments Container -->
-				<div class="mb-3" id="attachmentsContainer"></div>
-				<button type="submit" id="sendBtn" class="btn btn-primary me-2">
-					<i class="bi bi-send-fill"></i> Send
-				</button>
-				
-				<input type="file" id="fileInput" name="Attachments" multiple>
-
-				<button type="button" id="Discardbtn"
-						class="btn btn-outline-danger discard-draft position-absolute end-0 me-2">
-					<i class="bi bi-trash"></i> Discard
-				</button>
-
+				<!-- Attachments Preview -->
+				<div class="mb-1" id="attachmentsContainer" style="max-height: 60px; overflow-x: auto;">
+					<!-- JS can populate preview here -->
+				</div>
 			</div>
 
-			<!-- Footer (hidden by default, shown when dragged up) -->
-			<div class="compose-footer p-2 bg-light d-flex justify-content-between align-items-center"
-				 style="display:none;">
+			<!-- Footer -->
+			<div class="compose-footer p-2 bg-light d-flex justify-content-between align-items-center">
+				<div>
+					<button type="submit" id="sendBtn" class="btn btn-primary me-5">
+						<i class="bi bi-send-fill"></i> Send
+					</button>
+					<input type="file" id="fileInput" name="Attachments" multiple>
+				</div>
+				<button type="button" id="Discardbtn" class="btn btn-outline-danger discard-draft">
+					<i class="bi bi-trash"></i> Discard
+				</button>
 			</div>
 		</form>
 	</div>
 </div>
+
 
 <style>
 	/* Compose Modal Styles */
@@ -89,6 +95,7 @@
 		right: 20px;
 		width: 600px;
 		max-width: 90vw;
+		max-height: 85vh; /* NEW: prevent modal from growing beyond 80% of viewport */
 		background: white;
 		border-radius: 8px 8px 0 0;
 		box-shadow: 0 0 20px rgba(0, 0, 0, 0.2);
@@ -96,7 +103,11 @@
 		display: none;
 		transition: transform 0.3s ease;
 		transform: translateY(100%);
+		display: flex;
+		flex-direction: column; /* NEW: stack header, body, footer */
 	}
+
+	
 
 		#composeModal.show {
 			transform: translateY(0);
@@ -107,12 +118,12 @@
 			overflow: hidden;
 		}
 
-	.compose-container {
+	/* .compose-container {
 		display: flex;
 		flex-direction: column;
 		height: 70vh;
 		max-height: 80vh;
-	}
+	} */
 
 	.compose-header {
 		border-radius: 8px 8px 0 0;
@@ -121,51 +132,65 @@
 	}
 
 	.compose-body {
-		overflow-y: auto;
 		flex-grow: 1;
+		overflow-y: auto; /* NEW: enables scroll inside modal */
+		min-height: 200px;
 		padding-bottom: 0;
 	}
 
+
 	.compose-footer {
-		border-top: 1px solid #e0e0e0;
+		/* border-top: 1px solid #e0e0e0;
 		flex-shrink: 0;
-		transition: all 0.3s ease;
+		transition: all 0.3s ease;*/	
+		display : none;
 	}
 
 	/* Attachment Styles */
-	.attachment-item {
-		background: #f8f9fa;
+	#attachmentsContainer {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin-top: 10px;
+		padding: 5px;
+		background-color: #f9f9f9;
+		border: 1px solid #ddd;
 		border-radius: 4px;
-		padding: 5px 10px;
-		margin-bottom: 5px;
+	}
+
+	.attachment-item {
+		position: relative;
+		background: #f1f1f1;
+		border-radius: 6px;
+		padding: 8px 12px 8px 10px;
 		display: flex;
 		align-items: center;
+		max-width: 200px;
+		overflow: hidden;
+		font-size: 0.9rem;
+		box-shadow: 0 1px 2px rgba(0,0,0,0.1);
 	}
 
 	.attachment-name {
-		flex-grow: 1;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
-	}
-
-	.attachment-size {
-		font-size: 0.8rem;
-		color: #6c757d;
-		margin-left: 10px;
+		flex-grow: 1;
 	}
 
 	.remove-attachment {
 		color: #dc3545;
+		font-size: 1.2rem;
 		cursor: pointer;
-		margin-left: 10px;
+		margin-left: 8px;
 	}
+
 </style>
 
 <script>
 
 	document.addEventListener('DOMContentLoaded', function () {
-		let files
+		//let files
 		const modal = document.getElementById('composeModal');
 		const minimizeBtn = modal.querySelector('.minimize-compose');
 		let isMinimized = false;
@@ -203,35 +228,55 @@
 			}
 		});
 
+		const fileInput = document.getElementById('fileInput');
+		const attachmentsContainer = document.getElementById('attachmentsContainer');
+		let attachmentFiles = [];
 
 		fileInput.addEventListener('change', function () {
-			try {
-				files = this.files;
-				processFilesSequentially(files, 0);
-			} catch (error) {
-				console.error(error);
-				alert('Error processing files. Please try again.');
-			}
-		});
-		function processFilesSequentially(files, index) {
-			if (index >= files.length) return;
-			const file = files[index];
-			setTimeout(() => {
-				try {
-					if (file.size > 25 * 1024 * 1024) {
-						alert(`Skipping "${file.name}" - exceeds 25MB limit`);
-						return;
-					}
-					document.getElementById('attachmentsContainer').innerHTML = '';
-					for (let i = 0; i < files.length; i++) {
-						addAttachment(files[i]);
-					}
-				} catch (error) {
-					console.error('Error processing file:', file.name, error);
-				} finally {
-					processFilesSequentially(files, index + 1);
+			const newFiles = Array.from(fileInput.files);
+
+			newFiles.forEach(file => {
+				if (file.size > 25 * 1024 * 1024) {
+					alert(`Skipping "${file.name}" - exceeds 25MB limit`);
+					return;
 				}
-			}, 100); // Small delay between files
+
+				// Check if already added
+				if (attachmentFiles.some(f => f.name === file.name && f.size === file.size)) {
+					return;
+				}
+
+				attachmentFiles.push(file);
+				addAttachmentToUI(file);
+			});
+
+			// Clear the file input for future selections
+			fileInput.value = '';
+		});
+
+		function addAttachmentToUI(file) {
+			const id = 'attach-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+
+			const wrapper = document.createElement('div');
+			wrapper.className = 'attachment-item';
+			wrapper.id = id;
+
+			const nameSpan = document.createElement('span');
+			nameSpan.className = 'attachment-name';
+			nameSpan.textContent = file.name;
+
+			const removeBtn = document.createElement('span');
+			removeBtn.className = 'remove-attachment';
+			removeBtn.innerHTML = '&times;';
+			removeBtn.onclick = function () {
+				// Remove from UI and array
+				wrapper.remove();
+				attachmentFiles = attachmentFiles.filter(f => !(f.name === file.name && f.size === file.size));
+			};
+
+			wrapper.appendChild(nameSpan);
+			wrapper.appendChild(removeBtn);
+			attachmentsContainer.appendChild(wrapper);
 		}
 		
 		// Form submission
@@ -269,6 +314,11 @@
 					});
 				}
 			});
+
+			attachmentFiles.forEach((file, index) => {
+				formData.append('Attachments', file);
+			});
+
 			// fininsh added codes 
 
 			fetch(this.action, {
@@ -339,6 +389,9 @@
 		function shouldShowDiscardWarning() {
 			return document.getElementById('Body').value ||
 				document.getElementById('To').value ||
+				document.getElementById('Cc').value ||
+				document.getElementById('Bcc').value ||
+				attachmentFiles.length > 0 ||
 				document.getElementById('fileInput').value != ''
 		}
 		function resetComposeModal() {
@@ -350,7 +403,7 @@
 			document.getElementById('Bcc').value = ''
 			document.getElementById('Subject').value = ''
 			document.getElementById('fileInput').value = null
-
+			attachmentFiles = [];
 		}
 	});
 </script>
