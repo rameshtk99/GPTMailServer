@@ -81,13 +81,13 @@ namespace GPTMailServer.Services.Account
             }
         }
 
-        public async Task<List<SentboxViewModel>> GetInbox(long mailUserId)
+        public async Task<List<InBoxViewModel>> GetInbox(long mailUserId)
         {
             var result = await _accountDB.GetInbox(mailUserId);
             return result;
         }
 
-        public async Task<List<SentboxViewModel>> GetTrashbox(long mailUserId)
+        public async Task<List<InBoxViewModel>> GetTrashbox(long mailUserId)
         {
             var result = await _accountDB.GetTrashbox(mailUserId);
             return result;
@@ -97,7 +97,7 @@ namespace GPTMailServer.Services.Account
             var result = await _accountDB.GetSentBox(mailUserId);
             return result;
         }
-        public async Task<List<SentboxViewModel>> GetStarredBox(long mailUserId)
+        public async Task<List<InBoxViewModel>> GetStarredBox(long mailUserId)
         {
             var result = await _accountDB.GetStarredBox(mailUserId);
             return result;
@@ -134,7 +134,7 @@ namespace GPTMailServer.Services.Account
             var result = await _accountDB.DeleteEmail(MessageId);
             return result;
         }
-        public async Task<SentboxViewModel> GetEmailDetails(string MessageId, long userId)
+        public async Task<InBoxViewModel> GetEmailDetails(string MessageId, long userId)
         {
             var result = await _accountDB.GetEmailDetail(MessageId, userId);
             return result;
@@ -168,5 +168,27 @@ namespace GPTMailServer.Services.Account
                 return false;
             }
         }
-    }
+
+        public async Task<SentBoxViewModel> GetSentboxDetails(string messageid, string email)
+        {
+			if (string.IsNullOrWhiteSpace(messageid))
+			{
+				throw new ArgumentException("Message ID cannot be empty", nameof(messageid));
+			}
+			if (string.IsNullOrWhiteSpace(email))
+			{
+				throw new ArgumentException("Email cannot be empty", nameof(email));
+			}
+
+			var userData = await _accountDB.GetUserData(email);
+			if (userData?.MailUserId == null)
+			{
+				throw new KeyNotFoundException($"User with email {email} not found or has no MailUserId");
+			}
+
+			var result = await _accountDB.GetSendMessage(messageid, userData.MailUserId.Value);
+			return result;
+        }
+
+	}
 }

@@ -176,14 +176,14 @@ namespace GPTMailServer.Data.Repo
             }
         }
 
-        public async Task<List<SentboxViewModel>> GetInbox(long mailUserId)
+        public async Task<List<InBoxViewModel>> GetInbox(long mailUserId)
         {
             try
             {
                 var inboxItems = await _context.Inboxes
                     .Where(x => x.mailuserid == mailUserId && x.isdeleted == false && x.istrash == false)
                     .OrderByDescending(x => x.receivedat)
-                    .Select(x => new SentboxViewModel
+                    .Select(x => new InBoxViewModel
                     {
                         MessageId = x.messageid,
                         SenderEmail = x.senderemail,
@@ -210,14 +210,14 @@ namespace GPTMailServer.Data.Repo
                 throw new Exception($"Error retrieving inbox: {ex.Message}");
             }
         }
-        public async Task<List<SentboxViewModel>> GetTrashbox(long mailUserId)
+        public async Task<List<InBoxViewModel>> GetTrashbox(long mailUserId)
         {
             try
             {
                 var inboxItems = await _context.Inboxes
                     .Where(x => x.mailuserid == mailUserId && x.isdeleted == false && x.istrash == true)
                     .OrderByDescending(x => x.receivedat)
-                    .Select(x => new SentboxViewModel
+                    .Select(x => new InBoxViewModel
                     {
                         MessageId = x.messageid,
                         SenderEmail = x.senderemail,
@@ -244,14 +244,14 @@ namespace GPTMailServer.Data.Repo
                 throw new Exception($"Error retrieving inbox: {ex.Message}");
             }
         }
-        public async Task<List<SentboxViewModel>> GetStarredBox(long mailUserId)
+        public async Task<List<InBoxViewModel>> GetStarredBox(long mailUserId)
         {
             try
             {
                 var inboxItems = await _context.Inboxes
                     .Where(x => x.mailuserid == mailUserId && x.isdeleted == false && x.istrash == false && x.isstarred == true)
                     .OrderByDescending(x => x.receivedat)
-                    .Select(x => new SentboxViewModel
+                    .Select(x => new InBoxViewModel
                     {
                         MessageId = x.messageid,
                         SenderEmail = x.senderemail,
@@ -330,8 +330,59 @@ namespace GPTMailServer.Data.Repo
                 throw new Exception($"Error retrieving sent items: {ex.Message}");
             }
         }
+		public async Task<SentBoxViewModel> GetSendMessage(string messageid, long mailUserId)
+		{
+			try
+			{
+                var sentItem = await _context.SentBoxs
+                    .Where(x => x.messageid == messageid && x.mailuserid == mailUserId)
+                    .FirstOrDefaultAsync();
 
-        public async Task<SentboxViewModel> GetEmailDetail(string MessageId, long userId)
+                if (sentItem == null)
+                {
+                    throw new KeyNotFoundException($"Email with ID {messageid} not found");
+                }
+
+                return new SentBoxViewModel
+				{
+					MessageId = sentItem.messageid,
+					Subject = sentItem.subject,
+					BodySnippet = sentItem.body,
+					SentAt = sentItem.sentat,
+					Headers = sentItem.headers ?? new Dictionary<string, string>(),
+					IsStarred = sentItem.isstarred,
+					IsImportant = sentItem.isimportant,
+					HasAttachments = sentItem.hasattachments,
+					DeliveryStatus = sentItem.deliverystatus,
+					Recipients = sentItem.Recipients?.Select(r => new SentBoxRecipientViewModel
+					{
+						Email = r.email,
+						Name = r.name,
+						Type = r.type,
+						DeliveryStatus = r.deliverystatus,
+						ReadReceipt = r.readreceipt,
+						ReadAt = r.readat
+					}).ToList() ?? new List<SentBoxRecipientViewModel>(),
+					Attachments = sentItem.Attachments?.Select(a => new SentBoxAttachmentViewModel
+					{
+						FileName = a.filename,
+						FilePath = a.filepath,
+						FileSize = a.filesize,
+						ContentType = a.contenttype,
+						DownloadCount = a.downloadcount,
+						IsInline = a.isinline
+					}).ToList() ?? new List<SentBoxAttachmentViewModel>()
+				};
+			}
+			catch (Exception ex)
+			{
+				// Log the exception if you have logging configured
+				throw new Exception($"Error retrieving sent items: {ex.Message}");
+			}
+		}
+
+
+		public async Task<InBoxViewModel> GetEmailDetail(string MessageId, long userId)
         {
             try
             {
@@ -351,7 +402,7 @@ namespace GPTMailServer.Data.Repo
                     await _context.SaveChangesAsync();
                 }
 
-                return new SentboxViewModel
+                return new InBoxViewModel
                 {
                     MessageId = email.messageid,
                     SenderEmail = email.senderemail,
@@ -363,7 +414,7 @@ namespace GPTMailServer.Data.Repo
                     IsRead = email.isread,
                     IsStarred = email.isstarred,
                     HasAttachments = email.hasattachments,
-                    Attachments = email.attachments.Select(a => new AccountViewModel.SentboxViewModel.AttachmentViewModel
+                    Attachments = email.attachments.Select(a => new AccountViewModel.InBoxViewModel.AttachmentViewModel
                     {
                         FileName = a.filename,
                         FileSize = a.filesize,

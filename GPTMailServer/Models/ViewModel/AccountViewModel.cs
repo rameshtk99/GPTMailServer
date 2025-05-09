@@ -26,7 +26,7 @@ namespace GPTMailServer.Models.ViewModel
             public required string PasswordHash { get; set; }
             public required string ConfirmPassword { get; set; }
         }
-        public class SentboxViewModel
+        public class InBoxViewModel
         {
             public required string MessageId { get; set; }
             public required string SenderEmail { get; set; }

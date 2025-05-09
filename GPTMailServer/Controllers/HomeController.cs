@@ -59,7 +59,7 @@ namespace GPTMailServer.Controllers
             }
 
             var inboxItems = await _accService.GetInbox(userId) 
-                ?? new List<SentboxViewModel>();
+                ?? new List<InBoxViewModel>();
             ViewBag.UnreadCount = await _accService.GetUnreadEmailCount(userId);
             return View(inboxItems);
         }
@@ -185,7 +185,7 @@ namespace GPTMailServer.Controllers
             }
 
             var trashItems = await _accService.GetTrashbox(userId)
-                ?? new List<SentboxViewModel>();
+                ?? new List<InBoxViewModel>();
 
             return View(trashItems);
         }
@@ -297,7 +297,7 @@ namespace GPTMailServer.Controllers
             }
 
             var starredItems = await _accService.GetStarredBox(userId)
-                ?? new List<SentboxViewModel>();
+                ?? new List<InBoxViewModel>();
 
             return View(starredItems);
         }
@@ -461,20 +461,36 @@ namespace GPTMailServer.Controllers
             }
         }
 
-        //public async Task<IActionResult> DownloadAttachment(int id, string fileName)
-        //{
-        //    var attachment = await _accService.GetAttachment(id, fileName);
+        [Authorize]
+        public async Task<IActionResult> SentEmailDetail(string messageId)
+        {
+			var userName = User.Identity?.Name;
+			var userEmail = User.FindFirstValue(ClaimTypes.Email);
+			if (string.IsNullOrEmpty(userEmail))
+			{
+				await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+				return RedirectToAction("Login", "Account");
+			}
 
-        //    if (attachment == null)
-        //    {
-        //        return NotFound();
-        //    }
+            var messagedetails = await _accService.GetSentboxDetails(messageId, userEmail);
 
-        //    var stream = System.IO.File.OpenRead(attachment.FilePath);
-        //    return File(stream, attachment.ContentType, attachment.FileName);
-        //}
+            return View(messagedetails);
+		}
 
-        public IActionResult Privacy()
+		//public async Task<IActionResult> DownloadAttachment(int id, string fileName)
+		//{
+		//    var attachment = await _accService.GetAttachment(id, fileName);
+
+		//    if (attachment == null)
+		//    {
+		//        return NotFound();
+		//    }
+
+		//    var stream = System.IO.File.OpenRead(attachment.FilePath);
+		//    return File(stream, attachment.ContentType, attachment.FileName);
+		//}
+
+		public IActionResult Privacy()
         {
             return View();
         }
