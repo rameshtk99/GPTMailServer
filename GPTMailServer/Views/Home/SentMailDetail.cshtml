@@ -1,0 +1,430 @@
+﻿@using Newtonsoft.Json
+@using System.Globalization
+@model GPTMailServer.Models.ViewModel.AccountViewModel.SentBoxViewModel
+
+@{
+    var toRecipients = Model.Recipients.Where(r => r.Type == "to").ToList();
+    var ccRecipients = Model.Recipients.Where(r => r.Type == "cc").ToList();
+    var bccRecipients = Model.Recipients.Where(r => r.Type == "bcc").ToList();
+}
+
+<div class="email-read-container">
+    <!-- Email Header -->
+    <div class="email-header p-3 border-bottom">
+        <div class="d-flex justify-content-between align-items-start mb-2">
+            <h4 class="email-subject mb-0">@Model.Subject</h4>
+            <div class="email-time text-muted">@Model.SentAt.ToString("ddd, MMM d, yyyy h:mm tt")</div>
+        </div>
+
+        <div class="d-flex align-items-start">
+            <div class="sender-avatar me-3">
+                <div class="avatar-circle bg-primary text-white d-flex align-items-center justify-content-center" style="width: 40px; height: 40px;">
+                    Y
+                </div>
+            </div>
+
+            <div class="flex-grow-1">
+                <div class="d-flex align-items-center">
+                    <div class="sender-info">
+                        <span class="sender-name fw-bold">You</span>
+                    </div>
+                    <div class="ms-auto">
+                        <button class="btn btn-link text-dark" title="Star">
+                            <i class="bi @(Model.IsStarred ? "bi-star-fill text-warning" : "bi-star")"></i>
+                        </button>
+                        <button class="btn btn-link text-dark" title="Important">
+                            <i class="bi @(Model.IsImportant ? "bi-exclamation-circle-fill text-warning" : "bi-exclamation-circle")"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Show More Button -->
+                @if (toRecipients.Any() || ccRecipients.Any() || bccRecipients.Any())
+                {
+                    <div class="mt-2">
+                        <a href="#" class="show-more-btn small text-muted" data-bs-toggle="collapse" data-bs-target="#recipientsSection">
+                            <i class="bi bi-chevron-down"></i> Show details
+                        </a>
+                    </div>
+                }
+
+                <!-- Recipient Information -->
+                <div id="recipientsSection" class="collapse recipient-info mt-2">
+                    @if (toRecipients.Any())
+                    {
+                        <div class="recipient-row">
+                            <span class="recipient-label text-muted small me-2">to</span>
+                            <span class="recipient-emails">
+                                @foreach (var recipient in toRecipients)
+                                {
+                                    <div class="recipient-badge">
+                                        @if (!string.IsNullOrEmpty(recipient.Name))
+                                        {
+                                            <span>@recipient.Name &lt;@recipient.Email&gt;</span>
+                                        }
+                                        else
+                                        {
+                                            <span>@recipient.Email</span>
+                                        }
+                                        @if (recipient.ReadReceipt && recipient.ReadAt.HasValue)
+                                        {
+                                            <span class="text-success ms-2" title="Read at @recipient.ReadAt.Value.ToString("g")">
+                                                <i class="bi bi-check-circle-fill"></i>
+                                            </span>
+                                        }
+                                    </div>
+                                }
+                            </span>
+                        </div>
+                    }
+
+                    @if (ccRecipients.Any())
+                    {
+                        <div class="recipient-row mt-1">
+                            <span class="recipient-label text-muted small me-2">cc</span>
+                            <span class="recipient-emails">
+                                @foreach (var recipient in ccRecipients)
+                                {
+                                    <div class="recipient-badge">
+                                        @if (!string.IsNullOrEmpty(recipient.Name))
+                                        {
+                                            <span>@recipient.Name &lt;@recipient.Email&gt;</span>
+                                        }
+                                        else
+                                        {
+                                            <span>@recipient.Email</span>
+                                        }
+                                        @if (recipient.ReadReceipt && recipient.ReadAt.HasValue)
+                                        {
+                                            <span class="text-success ms-2" title="Read at @recipient.ReadAt.Value.ToString("g")">
+                                                <i class="bi bi-check-circle-fill"></i>
+                                            </span>
+                                        }
+                                    </div>
+                                }
+                            </span>
+                        </div>
+                    }
+
+                    @if (bccRecipients.Any())
+                    {
+                        <div class="recipient-row mt-1">
+                            <span class="recipient-label text-muted small me-2">bcc</span>
+                            <span class="recipient-emails">
+                                @foreach (var recipient in bccRecipients)
+                                {
+                                    <div class="recipient-badge">
+                                        @if (!string.IsNullOrEmpty(recipient.Name))
+                                        {
+                                            <span>@recipient.Name &lt;@recipient.Email&gt;</span>
+                                        }
+                                        else
+                                        {
+                                            <span>@recipient.Email</span>
+                                        }
+                                        @if (recipient.ReadReceipt && recipient.ReadAt.HasValue)
+                                        {
+                                            <span class="text-success ms-2" title="Read at @recipient.ReadAt.Value.ToString("g")">
+                                                <i class="bi bi-check-circle-fill"></i>
+                                            </span>
+                                        }
+                                    </div>
+                                }
+                            </span>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Email Body -->
+    <div class="email-body p-3">
+        <div class="email-content">
+            @Html.Raw(Model.BodySnippet)
+        </div>
+
+        <!-- Delivery Status -->
+        <div class="delivery-status mt-4 border-top pt-3">
+            <h6 class="mb-3"><i class="bi bi-info-circle me-2"></i>Delivery Information</h6>
+            <div class="delivery-status-grid">
+                <div class="status-row">
+                    <span class="status-label">Status:</span>
+                    <span class="status-value">
+                        @switch (Model.DeliveryStatus.ToLower())
+                        {
+                            case "sent":
+                                <span class="badge bg-primary">Sent</span>
+                                break;
+                            case "delivered":
+                                <span class="badge bg-success">Delivered</span>
+                                break;
+                            case "failed":
+                                <span class="badge bg-danger">Failed</span>
+                                break;
+                            default:
+                                <span class="badge bg-secondary">@Model.DeliveryStatus</span>
+                                break;
+                        }
+                    </span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">Sent At:</span>
+                    <span class="status-value">@Model.SentAt.ToString("g")</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">Message ID:</span>
+                    <span class="status-value text-monospace small">@Model.MessageId</span>
+                </div>
+            </div>
+
+            @if (Model.Recipients.Any())
+            {
+                <div class="recipient-status mt-3">
+                    <table class="table table-sm table-hover">
+                        <thead>
+                            <tr>
+                                <th>Recipient</th>
+                                <th>Type</th>
+                                <th>Status</th>
+                                <th>Read</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var recipient in Model.Recipients)
+                            {
+                                <tr>
+                                    <td>
+                                        @if (!string.IsNullOrEmpty(recipient.Name))
+                                        {
+                                            <span>@recipient.Name &lt;@recipient.Email&gt;</span>
+                                        }
+                                        else
+                                        {
+                                            <span>@recipient.Email</span>
+                                        }
+                                    </td>
+                                    <td>@recipient.Type.ToUpper()</td>
+                                    <td>
+                                        @switch (recipient.DeliveryStatus.ToLower())
+                                        {
+                                            case "sent":
+                                                <span class="badge bg-primary">Sent</span>
+                                                break;
+                                            case "delivered":
+                                                <span class="badge bg-success">Delivered</span>
+                                                break;
+                                            case "failed":
+                                                <span class="badge bg-danger">Failed</span>
+                                                break;
+                                            default:
+                                                <span class="badge bg-secondary">@recipient.DeliveryStatus</span>
+                                                break;
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (recipient.ReadReceipt && recipient.ReadAt.HasValue)
+                                        {
+                                            <span class="text-success" title="Read at @recipient.ReadAt.Value.ToString("g")">
+                                                <i class="bi bi-check-circle-fill"></i> @recipient.ReadAt.Value.ToString("g")
+                                            </span>
+                                        }
+                                        else if (recipient.ReadReceipt)
+                                        {
+                                            <span class="text-muted">
+                                                <i class="bi bi-check-circle"></i> Not read
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">No receipt</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+
+        <!-- Attachments -->
+        @if (Model.HasAttachments && Model.Attachments != null && Model.Attachments.Count > 0)
+        {
+            <div class="email-attachments mt-4 border-top pt-3">
+                <h6 class="mb-3"><i class="bi bi-paperclip me-2"></i>Attachments (@Model.Attachments.Count)</h6>
+                <div class="row">
+                    @foreach (var attachment in Model.Attachments)
+                    {
+                        <div class="col-md-4 mb-3">
+                            <div class="attachment-card p-2 border rounded">
+                                <div class="d-flex align-items-center">
+                                    <div class="attachment-icon me-3">
+                                        <i class="bi @GetFileIcon(attachment.FileName)" style="font-size: 1.5rem;"></i>
+                                    </div>
+                                    <div class="attachment-info">
+                                        <div class="attachment-name small text-truncate" style="max-width: 180px;">@attachment.FileName</div>
+                                        <div class="attachment-size text-muted small">@FormatFileSize(attachment.FileSize)</div>
+                                        <div class="attachment-downloads text-muted extra-small">@attachment.DownloadCount downloads</div>
+                                    </div>
+                                    <div class="ms-auto">
+                                        <a href="@Url.Action("DownloadSentAttachment", "Home", new { id = attachment.FileName })" class="btn btn-link text-dark p-0" title="Download">
+                                            <i class="bi bi-download"></i>
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@functions {
+    string FormatFileSize(long bytes)
+    {
+        string[] sizes = { "B", "KB", "MB", "GB" };
+        int order = 0;
+        while (bytes >= 1024 && order < sizes.Length - 1)
+        {
+            order++;
+            bytes = bytes / 1024;
+        }
+        return $"{bytes:0.##} {sizes[order]}";
+    }
+
+    string GetFileIcon(string fileName)
+    {
+        var extension = System.IO.Path.GetExtension(fileName)?.ToLower();
+        switch (extension)
+        {
+            case ".pdf": return "bi-file-earmark-pdf";
+            case ".doc": case ".docx": return "bi-file-earmark-word";
+            case ".xls": case ".xlsx": return "bi-file-earmark-excel";
+            case ".ppt": case ".pptx": return "bi-file-earmark-ppt";
+            case ".jpg": case ".jpeg": case ".png": case ".gif": return "bi-file-earmark-image";
+            case ".zip": case ".rar": case ".7z": return "bi-file-earmark-zip";
+            default: return "bi-file-earmark-text";
+        }
+    }
+}
+
+<style>
+    .email-read-container {
+        background-color: #fff;
+        border-radius: 8px;
+        box-shadow: 0 1px 2px 0 rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15);
+    }
+
+    .email-header {
+        background-color: #f8f9fa;
+    }
+
+    .email-subject {
+        font-size: 1.5rem;
+        font-weight: 400;
+    }
+
+    .sender-avatar .avatar-circle {
+        border-radius: 50%;
+        font-weight: 500;
+    }
+
+    .email-content {
+        line-height: 1.6;
+        font-size: 0.9375rem;
+        white-space: pre-wrap;
+    }
+
+    .show-more-btn {
+        text-decoration: none;
+        color: #666;
+    }
+
+        .show-more-btn .bi {
+            transition: transform 0.2s ease;
+            font-size: 0.8rem;
+            margin-right: 3px;
+        }
+
+        .show-more-btn[aria-expanded="true"] .bi {
+            transform: rotate(180deg);
+        }
+
+    .recipient-badge {
+        background-color: #e9ecef;
+        border-radius: 4px;
+        padding: 2px 6px;
+        margin: 2px 0;
+        display: inline-block;
+        font-size: 0.875rem;
+    }
+
+    .recipient-row {
+        display: flex;
+        align-items: flex-start;
+    }
+
+    .recipient-label {
+        display: inline-block;
+        min-width: 30px;
+    }
+
+    .attachment-card {
+        transition: all 0.2s;
+        cursor: pointer;
+    }
+
+        .attachment-card:hover {
+            background-color: #f8f9fa;
+        }
+
+    .delivery-status-grid {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 0.5rem 1rem;
+    }
+
+    .status-row {
+        display: contents;
+    }
+
+    .status-label {
+        font-weight: 500;
+        color: #666;
+    }
+
+    .status-value {
+        word-break: break-word;
+    }
+
+    .recipient-status table {
+        font-size: 0.875rem;
+    }
+
+    .extra-small {
+        font-size: 0.75rem;
+    }
+
+    .text-monospace {
+        font-family: monospace;
+    }
+</style>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const showMoreBtn = document.querySelector('.show-more-btn');
+        if (showMoreBtn) {
+            showMoreBtn.addEventListener('click', function() {
+                const icon = this.querySelector('.bi');
+                if (this.getAttribute('aria-expanded') === 'true') {
+                    icon.style.transform = 'rotate(0deg)';
+                } else {
+                    icon.style.transform = 'rotate(180deg)';
+                }
+            });
+        }
+    });
+</script>

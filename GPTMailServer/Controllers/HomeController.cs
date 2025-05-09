@@ -59,7 +59,7 @@ namespace GPTMailServer.Controllers
             }
 
             var inboxItems = await _accService.GetInbox(userId) 
-                ?? new List<InboxViewModel>();
+                ?? new List<SentboxViewModel>();
             ViewBag.UnreadCount = await _accService.GetUnreadEmailCount(userId);
             return View(inboxItems);
         }
@@ -185,7 +185,7 @@ namespace GPTMailServer.Controllers
             }
 
             var trashItems = await _accService.GetTrashbox(userId)
-                ?? new List<InboxViewModel>();
+                ?? new List<SentboxViewModel>();
 
             return View(trashItems);
         }
@@ -271,37 +271,6 @@ namespace GPTMailServer.Controllers
             }
         }
 
-        public async Task<IActionResult> sent()
-        {
-            // Get user info from claims (more secure than session)
-            var userName = User.Identity?.Name;
-            var userEmail = User.FindFirstValue(ClaimTypes.Email);
-
-            // Basic validation (though [Authorize] should handle most of this)
-            if (string.IsNullOrEmpty(userEmail))
-            {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
-
-            // Set view data
-            ViewData["UserName"] = userName;
-
-            // Get user ID and inbox items
-            var userId = await _accService.GetMailUserId(userEmail);
-
-            if (userId <= 0)
-            {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
-
-            var sentItems = await _accService.GetSentbox(userId)
-                ?? new List<InboxViewModel>();
-
-            return View(sentItems);
-        }
-
         public async Task<IActionResult> starred() 
         {
             // Get user info from claims (more secure than session)
@@ -328,7 +297,7 @@ namespace GPTMailServer.Controllers
             }
 
             var starredItems = await _accService.GetStarredBox(userId)
-                ?? new List<InboxViewModel>();
+                ?? new List<SentboxViewModel>();
 
             return View(starredItems);
         }
@@ -341,6 +310,65 @@ namespace GPTMailServer.Controllers
                 Sender = User.FindFirstValue(ClaimTypes.Email),
                 SenderName = User.Identity?.Name
             });
+        }
+
+        [Authorize]
+        public async Task<IActionResult> sent()
+
+        {
+            // Get user info from claims (more secure than session)
+            var userName = User.Identity?.Name;
+            var userEmail = User.FindFirstValue(ClaimTypes.Email);
+
+            // Basic validation (though [Authorize] should handle most of this)
+            if (string.IsNullOrEmpty(userEmail))
+            {
+                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                return RedirectToAction("Login", "Account");
+            }
+
+            // Set view data
+            ViewData["UserName"] = userName;
+
+            // Get user ID and inbox items
+            var userId = await _accService.GetMailUserId(userEmail);
+
+            if (userId <= 0)
+            {
+                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                return RedirectToAction("Login", "Account");
+            }
+
+            var sentItems = await _accService.GetSentbox(userId)
+                ?? new List<SentBoxViewModel>();
+
+            return View(sentItems);
+        }
+        [Authorize]
+        public async Task<IActionResult> DeleteSentMessages(string MessageId)
+        {
+            var userName = User.Identity?.Name;
+            var userEmail = User.FindFirstValue(ClaimTypes.Email);
+
+            if (string.IsNullOrEmpty(userEmail))
+            {
+                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                return RedirectToAction("Login", "Account");
+            }
+
+            bool isSuccess = await _accService.DeleteEmail(MessageId);
+
+            if (isSuccess)
+            {
+                // Successfully moved to Trash, redirect back to Inbox or wherever you want
+                return RedirectToAction("Trash", "Home");
+            }
+            else
+            {
+                // If failed, maybe show an error or reload with a message
+                TempData["ErrorMessage"] = "Failed to move the email to Trash.";
+                return RedirectToAction("Trash", "Home");
+            }
         }
 
         [HttpPost]

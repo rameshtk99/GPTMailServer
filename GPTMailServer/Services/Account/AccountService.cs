@@ -81,23 +81,23 @@ namespace GPTMailServer.Services.Account
             }
         }
 
-        public async Task<List<InboxViewModel>> GetInbox(long mailUserId)
+        public async Task<List<SentboxViewModel>> GetInbox(long mailUserId)
         {
             var result = await _accountDB.GetInbox(mailUserId);
             return result;
         }
 
-        public async Task<List<InboxViewModel>> GetTrashbox(long mailUserId)
+        public async Task<List<SentboxViewModel>> GetTrashbox(long mailUserId)
         {
             var result = await _accountDB.GetTrashbox(mailUserId);
             return result;
         }
-        public async Task<List<InboxViewModel>> GetSentbox(long mailUserId)
+        public async Task<List<SentBoxViewModel>> GetSentbox(long mailUserId)
         {
-            var result = await _accountDB.GetTrashbox(mailUserId);
+            var result = await _accountDB.GetSentBox(mailUserId);
             return result;
         }
-        public async Task<List<InboxViewModel>> GetStarredBox(long mailUserId)
+        public async Task<List<SentboxViewModel>> GetStarredBox(long mailUserId)
         {
             var result = await _accountDB.GetStarredBox(mailUserId);
             return result;
@@ -134,7 +134,7 @@ namespace GPTMailServer.Services.Account
             var result = await _accountDB.DeleteEmail(MessageId);
             return result;
         }
-        public async Task<InboxViewModel> GetEmailDetails(string MessageId, long userId)
+        public async Task<SentboxViewModel> GetEmailDetails(string MessageId, long userId)
         {
             var result = await _accountDB.GetEmailDetail(MessageId, userId);
             return result;

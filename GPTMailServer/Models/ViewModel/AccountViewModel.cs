@@ -26,7 +26,7 @@ namespace GPTMailServer.Models.ViewModel
             public required string PasswordHash { get; set; }
             public required string ConfirmPassword { get; set; }
         }
-        public class InboxViewModel
+        public class SentboxViewModel
         {
             public required string MessageId { get; set; }
             public required string SenderEmail { get; set; }
@@ -49,6 +49,38 @@ namespace GPTMailServer.Models.ViewModel
                 public string? ContentType { get; set; }
                 public string? FilePath { get; set; }  // Optional: for actual file access
             }
+        }
+        public class SentBoxViewModel
+        {
+            public required string MessageId { get; set; }
+            public string? Subject { get; set; }
+            public string? BodySnippet { get; set; }
+            public DateTime SentAt { get; set; }
+            public required Dictionary<string, string> Headers { get; set; }
+            public bool IsStarred { get; set; }
+            public bool IsImportant { get; set; }
+            public bool HasAttachments { get; set; }
+            public string DeliveryStatus { get; set; } = "sent";
+            public List<SentBoxRecipientViewModel> Recipients { get; set; } = new List<SentBoxRecipientViewModel>();
+            public List<SentBoxAttachmentViewModel> Attachments { get; set; } = new List<SentBoxAttachmentViewModel>();
+        }
+        public class SentBoxRecipientViewModel
+        {
+            public required string Email { get; set; }
+            public string? Name { get; set; }
+            public required string Type { get; set; } // "to", "cc", or "bcc"
+            public string DeliveryStatus { get; set; } = "sent";
+            public bool ReadReceipt { get; set; } = false;
+            public DateTime? ReadAt { get; set; }
+        }
+        public class SentBoxAttachmentViewModel
+        {
+            public string? FileName { get; set; }
+            public string? FilePath { get; set; }
+            public long FileSize { get; set; }
+            public string? ContentType { get; set; }
+            public int DownloadCount { get; set; } = 0;
+            public bool IsInline { get; set; } = false;
         }
 
         public class unreadEmailCount
