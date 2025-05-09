@@ -477,20 +477,39 @@ namespace GPTMailServer.Controllers
             return View(messagedetails);
 		}
 
-		//public async Task<IActionResult> DownloadAttachment(int id, string fileName)
-		//{
-		//    var attachment = await _accService.GetAttachment(id, fileName);
+        [Authorize]
+        public async Task<IActionResult> DownloadSentAttachment(string messageid, string id)
+        {
+            var userName = User.Identity?.Name;
+            var userEmail = User.FindFirstValue(ClaimTypes.Email);
+            if (string.IsNullOrEmpty(userEmail))
+            {
+                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                return RedirectToAction("Login", "Account");
+            }
+            if(string.IsNullOrEmpty(messageid) || string.IsNullOrEmpty(id))
+            {
+                return NotFound();
+            }
 
-		//    if (attachment == null)
-		//    {
-		//        return NotFound();
-		//    }
+            var attachment = await _accService.GetAttachment(messageid, id, userEmail);
+            return attachment;
+        }
 
-		//    var stream = System.IO.File.OpenRead(attachment.FilePath);
-		//    return File(stream, attachment.ContentType, attachment.FileName);
-		//}
+        //public async Task<IActionResult> DownloadAttachment(int id, string fileName)
+        //{
+        //    var attachment = await _accService.GetAttachment(id, fileName);
 
-		public IActionResult Privacy()
+        //    if (attachment == null)
+        //    {
+        //        return NotFound();
+        //    }
+
+        //    var stream = System.IO.File.OpenRead(attachment.FilePath);
+        //    return File(stream, attachment.ContentType, attachment.FileName);
+        //}
+
+        public IActionResult Privacy()
         {
             return View();
         }

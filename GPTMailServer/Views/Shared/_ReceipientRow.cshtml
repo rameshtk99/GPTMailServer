@@ -1,0 +1,30 @@
+﻿@using static GPTMailServer.Models.ViewModel.AccountViewModel
+@model Tuple<string, List<SentBoxRecipientViewModel>>
+
+@if (Model.Item2.Any())
+{
+    <div class="recipient-row mt-2">
+        <span class="recipient-label text-muted small me-2">@Model.Item1</span>
+        <span class="recipient-emails">
+            @foreach (var recipient in Model.Item2)
+            {
+                <div class="recipient-badge d-inline-block me-2 mb-1">
+                    @if (!string.IsNullOrEmpty(recipient.Name))
+                    {
+                        <span>@recipient.Name &lt;@recipient.Email&gt;</span>
+                    }
+                    else
+                    {
+                        <span>@recipient.Email</span>
+                    }
+                    @if (recipient.ReadReceipt && recipient.ReadAt.HasValue)
+                    {
+                        <span class="text-success ms-1" title="Read at @recipient.ReadAt.Value.ToString("g")">
+                            <i class="bi bi-check-circle-fill"></i>
+                        </span>
+                    }
+                </div>
+            }
+        </span>
+    </div>
+}

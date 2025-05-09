@@ -1,12 +1,10 @@
 ﻿using System.Data;
 using GPTMailServer.Models.ViewModel;
 using GPTMailServer.Services;
-using Microsoft.AspNetCore.Mvc.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using MimeKit;
 using Npgsql;
-using Org.BouncyCastle.Cms;
 using static GPTMailServer.Models.Helper;
 using static GPTMailServer.Models.MailDbModel;
 using static GPTMailServer.Models.ViewModel.AccountViewModel;
@@ -334,9 +332,15 @@ namespace GPTMailServer.Data.Repo
 		{
 			try
 			{
+                //var sentItem = await _context.SentBoxs
+                //    .Where(x => x.messageid == messageid && x.mailuserid == mailUserId)
+                //    .FirstOrDefaultAsync();
+
+
                 var sentItem = await _context.SentBoxs
-                    .Where(x => x.messageid == messageid && x.mailuserid == mailUserId)
-                    .FirstOrDefaultAsync();
+                    .Include(s => s.Recipients)
+                    .Include(s => s.Attachments)
+                    .FirstOrDefaultAsync(x => x.messageid == messageid && x.mailuserid == mailUserId);
 
                 if (sentItem == null)
                 {
@@ -698,6 +702,79 @@ namespace GPTMailServer.Data.Repo
                 Console.WriteLine($"Unexpected error: {ex.Message}");
                 await transaction.RollbackAsync();
                 return 0;
+            }
+        }
+
+        public async Task<FileStreamResult> GetAttachment(string messageid, string filename, long userid)
+        {
+            // Validate inputs
+            long sentboxid = await GetSentBoxId(messageid, userid);
+            if(sentboxid == 0 || filename == null)
+            {
+                throw new KeyNotFoundException($"Email with ID {messageid} not found for user ID {userid}");
+            }
+
+            try
+            {
+                var attachment = await _context.SentBoxAttachments
+                    .FirstOrDefaultAsync(x => x.filename == filename && x.sentboxid == sentboxid);
+                if (attachment == null)
+                {
+                    throw new KeyNotFoundException($"Attachment with filename {filename} not found");
+                }
+                // Return the file path or stream
+                var fullPath = attachment.filepath;
+                if (!System.IO.File.Exists(fullPath))
+                {
+                    throw new FileNotFoundException($"File not found on server.");
+                }
+                // You can return the file path or stream as needed
+                var memory = new MemoryStream(await System.IO.File.ReadAllBytesAsync(fullPath));
+                var contentType = "application/octet-stream";
+
+                return new FileStreamResult(memory, contentType)
+                {
+                    FileDownloadName = filename
+                };
+
+
+            }
+            catch (Exception ex)
+            {
+                // Log the exception if you have logging configured
+                throw new Exception($"Error retrieving attachment: {ex.Message}");
+            }
+        }
+        public async Task<bool> DeleteSentEmail(string messageid)
+        {
+            try
+            {
+                var email = await _context.SentBoxs.FirstOrDefaultAsync
+                    (x => x.messageid == messageid);
+                if (email == null) return false;
+                //email.isdeleted = true; // Soft delete
+                await _context.SaveChangesAsync();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                // Log the exception if you have logging configured
+                throw new Exception($"Error deleting email: {ex.Message}");
+            }
+        }
+        public async Task<long> GetSentBoxId(string messageid, long userid)
+        {
+            try
+            {
+                var email = await _context.SentBoxs.FirstOrDefaultAsync
+                    (x => x.messageid == messageid && x.mailuserid == userid);
+                if (email == null) return 0;
+                return email.sentboxid;
+            }
+            catch (Exception ex)
+            {
+                // Log the exception if you have logging configured
+                throw new Exception($"Error retrieving SentBoxId: {ex.Message}");
             }
         }
 

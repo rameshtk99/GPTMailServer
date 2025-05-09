@@ -3,6 +3,8 @@ using GPTMailServer.Data.Repo;
 using GPTMailServer.Models;
 using GPTMailServer.Models.ViewModel;
 using GPTMailServer.Services.Send;
+using Microsoft.AspNetCore.Mvc;
+using MimeKit;
 using Org.BouncyCastle.Asn1.Ocsp;
 using static GPTMailServer.Models.Helper;
 using static GPTMailServer.Models.MailDbModel;
@@ -189,6 +191,16 @@ namespace GPTMailServer.Services.Account
 			var result = await _accountDB.GetSendMessage(messageid, userData.MailUserId.Value);
 			return result;
         }
+        public async Task<FileStreamResult> GetAttachment(string messageid, string filename, string email )
+        {
+            var result = await _accountDB.GetUserData(email);
+            if (result.MailUserId == null)
+            {
+                throw new KeyNotFoundException($"User with email {email} not found or has no MailUserId");
+            }
+            var fileresult = await _accountDB.GetAttachment(messageid, filename, result.MailUserId.Value);
+            return fileresult;
+        }
 
-	}
+    }
 }

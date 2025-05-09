@@ -140,7 +140,7 @@ namespace GPTMailServer.Models
         {
             public long sentboxattachmentsid { get; set; }
             public long sentboxid { get; set; }
-            public string? filename { get; set; }
+            public required string filename { get; set; }
             public string? filepath { get; set; }
             public long filesize { get; set; }
             public string? contenttype { get; set; }
