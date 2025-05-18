@@ -88,6 +88,15 @@ namespace GPTMailServer.Models
         public required string From { get; set; }
         public required string Recipients { get; set; }
         public required string EmailData { get; set; }
+        public List<EmailAttachment>? Attachments { get; set; }
+    }
+    public class EmailAttachment
+    {
+        public required string FileName { get; set; }
+        public required string ContentType { get; set; }
+        public required string Base64Data { get; set; }
+        public bool IsInline { get; set; }
+        public string? ContentId { get; set; }
     }
 }
 

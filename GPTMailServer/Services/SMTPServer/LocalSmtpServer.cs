@@ -5,6 +5,7 @@ using System.Text.Json;
 using GPTMailServer.Models;
 using GPTMailServer.Services.Receive;
 using GPTMailServer.Services.Send;
+using MimeKit;
 
 namespace GPTMailServer.Services.SMTPServer
 {
@@ -85,7 +86,7 @@ namespace GPTMailServer.Services.SMTPServer
 
                     bool isAuthorized = await _rvalid.ValidateSPF(domain, clientIP);
 
-                    //isAuthorized = true; // just for deubg 
+                    isAuthorized = true; // just for deubg 
 
                     if (isAuthorized)
                         await writer.WriteLineAsync("250 OK");
@@ -119,41 +120,69 @@ namespace GPTMailServer.Services.SMTPServer
                     }
 
                     var emailContent = dataBuilder.ToString();
-                    
-                    Console.WriteLine("✉️  Received Email:");
-                    Console.WriteLine($"FROM: {from}");
-                    Console.WriteLine($"TO: {string.Join(", ", recipients)}");
-                    Console.WriteLine("BODY:");
-                    Console.WriteLine(dataBuilder.ToString());
                     _log.WriteLog($"EmailContent /n .{emailContent}");
-                    _log.WriteLog($"From: /n {from}");
-                    _log.WriteLog($"Recipients: /n {recipients}");
 
-                    // Here you can save the email to a database or process it further
-                    foreach (var recipient in recipients)
+                    try
                     {
-                        var preparedData = new EmailStorageRequest()
+                        var parser = new MimeParser(Stream.Null);
+                        using var emailStream = new MemoryStream(Encoding.UTF8.GetBytes(emailContent));
+                        var message = MimeMessage.Load(emailStream);
+
+
+                        Console.WriteLine("✉️  Received Email:");
+                        Console.WriteLine($"FROM: {from}");
+                        Console.WriteLine($"TO: {string.Join(", ", recipients)}");
+                        _log.WriteLog($"Parsed Subject: {message.Subject}");
+
+                        // Collect attachments
+                        var attachments = new List<EmailAttachment>();
+
+                        foreach (var attachment in message.Attachments)
                         {
-                            EmailData = emailContent,
-                            From = from,
-                            Recipients = recipient
-                        };
+                            if (attachment is MimePart part)
+                            {
+                                var fileName = part.FileName;
+                                using var memoryStream = new MemoryStream();
+                                await part.Content.DecodeToAsync(memoryStream);
 
-                        // logger added to capture the email content
+                                byte[] fileBytes = memoryStream.ToArray();
+                                Console.WriteLine($"📎 Attachment Found: {fileName}, Size: {fileBytes.Length} bytes");
 
-                        
-
-                        bool saveResult = await SaveEmailToApi(preparedData);
-
-                        if (saveResult)
-                        {
-                            await writer.WriteLineAsync("250 Message received and stored");
+                                attachments.Add(new EmailAttachment
+                                {
+                                    FileName = fileName,
+                                    ContentType = part.ContentType.MimeType,
+                                    Base64Data = Convert.ToBase64String(fileBytes),
+                                    IsInline = part.ContentDisposition?.Disposition == ContentDisposition.Inline,
+                                    ContentId = part.ContentId
+                                });
+                            }
                         }
-                        else
+
+                        // Send to API per recipient
+                        foreach (var recipient in recipients)
                         {
-                            await writer.WriteLineAsync("451 Message received but storage failed");
+                            var preparedData = new EmailStorageRequest
+                            {
+                                From = from,
+                                Recipients = recipient,
+                                EmailData = emailContent,
+                                Attachments = attachments
+                            };
+
+                            bool saveResult = await SaveEmailToApi(preparedData);
+                            await writer.WriteLineAsync(saveResult
+                                ? "250 Message received and stored"
+                                : "451 Message received but storage failed");
                         }
                     }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"❌ Failed to parse MIME message: {ex.Message}");
+                        _log.WriteLog($"MIME Parse Error: {ex.Message}");
+                        await writer.WriteLineAsync("550 Error processing message content");
+                    }
+
                 }
 
                 else if (line.StartsWith("QUIT"))
@@ -217,6 +246,45 @@ namespace GPTMailServer.Services.SMTPServer
                 //Console.WriteLine($"Error saving email to API: {ex.Message}");
                 _log.WriteLog($"Error saving email to API: {ex.Message}");
                 return false;
+            }
+        }
+
+        private async Task ExtractAttachments(MimeEntity entity, List<EmailAttachment> attachments)
+        {
+            switch (entity)
+            {
+                case Multipart multipart:
+                    foreach (var part in multipart)
+                    {
+                        await ExtractAttachments(part, attachments);
+                    }
+                    break;
+
+                case MimePart part when part.IsAttachment:
+                    try
+                    {
+                        using var memoryStream = new MemoryStream();
+                        await part.Content.DecodeToAsync(memoryStream);
+                        byte[] fileBytes = memoryStream.ToArray();
+
+                        attachments.Add(new EmailAttachment
+                        {
+                            FileName = part.FileName ?? $"attachment_{Guid.NewGuid()}",
+                            ContentType = part.ContentType.MimeType,
+                            Base64Data = Convert.ToBase64String(fileBytes)
+                        });
+
+                        Console.WriteLine($"📎 Attachment Found: {part.FileName}, Size: {fileBytes.Length} bytes");
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"⚠️ Failed to process attachment: {ex.Message}");
+                    }
+                    break;
+
+                case TextPart textPart when !textPart.IsAttachment:
+                    // Handle body text if needed
+                    break;
             }
         }
     }

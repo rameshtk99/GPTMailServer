@@ -1,13 +1,15 @@
 ﻿using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using static GPTMailServer.Models.Helper;
 using static GPTMailServer.Models.MailDbModel;
 using System.Data;
 using System.Text;
 using GPTMailServer.Models;
-using Microsoft.AspNetCore.Mvc;
-using System.Text.Json;
 using System.Text.RegularExpressions;
+using GPTMailServer.Services.Send;
+using MimeKit;
+using System.Security.Cryptography;
+using System.Net.Mail;
+using System.Net;
 
 namespace GPTMailServer.Data.Repo
 {
@@ -16,13 +18,15 @@ namespace GPTMailServer.Data.Repo
         private readonly MailDbContext _context;
         private readonly LargeObjectService _largeObjectService;
         private readonly AccountDB _accountDB;
+        private readonly IConfiguration _config;
 
-        public ReceiveMailInbox( LargeObjectService largeObjectService, MailDbContext context, AccountDB accountDB)
+        public ReceiveMailInbox( LargeObjectService largeObjectService, MailDbContext context, AccountDB accountDB, IConfiguration config)
         {
             
             _largeObjectService = largeObjectService;
             _context = context;
             _accountDB = accountDB;
+            _config = config;
         }
 
         public async Task<DataResult> StoreEmail(EmailStorageRequest request)
@@ -31,34 +35,108 @@ namespace GPTMailServer.Data.Repo
 
             try
             {
-                    await using var transaction = await _context.Database.BeginTransactionAsync(
-                    IsolationLevel.ReadCommitted);
+                await using var transaction = await _context.Database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted);
 
-                    try
+                try
+                {
+                    // Parse email data
+                    var email = ParseEmailData(request.EmailData);
+
+                    // Save main email record
+                    var inbox = await CreateAndSaveInboxRecord(_context, request, email);
+
+                    
+                    if (request.Attachments != null && request.Attachments.Any())
                     {
-                        // Parse email data
-                        var email = ParseEmailData(request.EmailData);
+                        var attachments = new List<InboxAttachment>();
+                        var folder = _config["FileLocation:Inbox"];
 
-                        // Save main email record
-                        var inbox = await CreateAndSaveInboxRecord(_context, request, email);
-
-                        // Save attachments if any
-                        if (email.Attachments.Any())
+                        if (string.IsNullOrEmpty(folder))
                         {
-                            await SaveAttachments(_context, email.Attachments, inbox.inboxid);
+                            result.IsSuccess = false;
+                            return result;
                         }
 
-                        await transaction.CommitAsync();
+                        if(string.IsNullOrEmpty(email.MessageId))
+                        {
+                            email.MessageId = Guid.NewGuid().ToString();
+                        }
+                        var emailFolder = Path.Combine(folder, email.MessageId);
+                        Directory.CreateDirectory(emailFolder);
 
-                        result.IsSuccess = true;
-                        result.Message = $"Email stored successfully. ID: {inbox.inboxid}";
+                        foreach (var attachment in request.Attachments)
+                        {
+                            if (attachment == null )
+                            {
+                                Console.WriteLine($"Attachment has no data, skipping.");
+                                continue;
+                            }
+
+                            var fileName = attachment.FileName;
+                            if (string.IsNullOrEmpty(fileName))
+                            {
+                                fileName = $"attachment_{Guid.NewGuid()}.dat";
+                            }
+
+                            var filepath = Path.Combine(emailFolder, fileName);
+                            if (File.Exists(filepath))
+                            {
+                                fileName = $"{Path.GetFileNameWithoutExtension(fileName)}_{Guid.NewGuid()}{Path.GetExtension(fileName)}";
+                                filepath = Path.Combine(emailFolder, fileName);
+                            }
+
+                            try
+                            {
+                                // Save the file to disk
+                                var fileData = Convert.FromBase64String(attachment.Base64Data);
+                                await File.WriteAllBytesAsync(filepath, fileData);
+                                var fileInfo = new FileInfo(filepath);
+
+                                // Calculate SHA256 hash
+                                string hashSha256;
+                                using (var sha256 = SHA256.Create())
+                                {
+                                    var hashBytes = sha256.ComputeHash(fileData);
+                                    hashSha256 = BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
+                                }
+
+                                // Create the InboxAttachment
+                                attachments.Add(new InboxAttachment
+                                {
+                                    inboxid = inbox.inboxid,
+                                    filename = fileName,
+                                    filepath = filepath,
+                                    filesize = fileInfo.Length,
+                                    contenttype = attachment.ContentType ?? "application/octet-stream",
+                                    isinline = attachment.IsInline,
+                                    contentid = attachment.ContentId,
+                                    hashsha256 = hashSha256,
+                                    createdat = DateTime.UtcNow,
+                                    downloadcount = 0
+                                    // inboxid will be set later after the parent email is saved
+                                });
+                            }
+                            catch (Exception ex)
+                            {
+                                Console.WriteLine($"Error saving attachment {fileName}: {ex.Message}");
+                                continue;
+                            }
+                        }
+
                     }
-                    catch (Exception ex)
-                    {
-                        await transaction.RollbackAsync();
-                        result.IsSuccess = false;
-                        result.Message = $"Error storing email: {ex.Message}";
-                    }
+
+                    await transaction.CommitAsync();
+
+                    result.IsSuccess = true;
+                    result.Message = $"Email stored successfully. ID: {inbox.inboxid}";
+                }
+                catch (Exception ex)
+                {
+                    await transaction.RollbackAsync();
+                    result.IsSuccess = false;
+                    result.Message = $"Error storing email: {ex.Message}";
+                }
                 
             }
             catch(Exception ex)
@@ -89,7 +167,8 @@ namespace GPTMailServer.Data.Repo
 
             // Decode quoted-printable content if needed
             //string decodedBody = DecodeQuotedPrintable(email.TextBody ?? email.HtmlBody ?? string.Empty);
-            string decodedBody = CleanEmailBody(email.TextBody ?? email.HtmlBody ?? string.Empty);
+            //string decodedBody = CleanEmailBody(email.TextBody ?? email.HtmlBody ?? string.Empty);
+            string decodedBody = CleanEmailBody( !string.IsNullOrWhiteSpace(email.TextBody) ? email.TextBody : !string.IsNullOrWhiteSpace(email.HtmlBody) ? StripHtml(email.HtmlBody) : string.Empty );
 
             // Clean up subject
             string cleanSubject = email.Subject?.Trim() ?? string.Empty;
@@ -256,7 +335,6 @@ namespace GPTMailServer.Data.Repo
                     {
                         inboxid = inboxId,
                         filename = attachment.FileName,
-                        filedata = oid,
                         filesize = attachment.Data.Length,
                         contenttype = attachment.ContentType,
                         isinline = attachment.IsInline,
@@ -352,6 +430,22 @@ namespace GPTMailServer.Data.Repo
             }
 
             return Guid.NewGuid().ToString();  // or generate a new one if preferred
+        }
+        private string StripHtml(string html)
+        {
+            if (string.IsNullOrWhiteSpace(html))
+                return string.Empty;
+
+            // Remove HTML tags
+            string noHtml = Regex.Replace(html, @"<[^>]+>|&nbsp;", " ").Trim();
+
+            // Decode HTML entities
+            noHtml = WebUtility.HtmlDecode(noHtml);
+
+            // Remove multiple spaces
+            noHtml = Regex.Replace(noHtml, @"\s{2,}", " ");
+
+            return noHtml;
         }
     }
 }
