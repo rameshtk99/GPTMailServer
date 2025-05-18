@@ -17,12 +17,19 @@ namespace GPTMailServer.Services.Send
         private readonly ILogger<SendMail> _logger;
         private readonly KeySignManager _keySignManager;
         private readonly AccountDB _accountDB;
-        public SendMail( ILogger<SendMail> logger, KeySignManager keySignManager, AccountDB accountDB)
+        private readonly IConfiguration _configuration;
+        private readonly ReceiveMailInbox _receivebox;
+
+        public SendMail( ILogger<SendMail> logger, KeySignManager keySignManager, AccountDB accountDB, IConfiguration configuration, ReceiveMailInbox receuvebox)
         {
             _logger = logger;
             _keySignManager = keySignManager;
             _accountDB = accountDB;
+            _configuration = configuration;
+            _receivebox = receuvebox;
         }
+
+        
 
         public async Task<DataResult<EmailRequest>> SendEmailAsync(EmailRequest emailRequest)
         {
@@ -269,6 +276,8 @@ namespace GPTMailServer.Services.Send
         }
         private async Task DynamicRelayEmailAsync(string? senderName, string? senderEmail, List<string>? recipients, List<string>? ccRecipients, List<string>? bccRecipients, string rawMessage)
         {
+            var localdomain = _configuration["SMTP:Domain"];
+
             // Combine all recipients and group by domain
             var allRecipients = (recipients ?? Enumerable.Empty<string>())
                     .Select(m => new { Type = "To", Mailbox = new { Address = m, Domain = m.Contains('@') ? m.Split('@')[1] : "invalid-domain" } })
@@ -324,6 +333,30 @@ namespace GPTMailServer.Services.Send
                 var domain = domainGroup.Key;
                 var recipientsInDomain = domainGroup.ToList();
 
+                // this code for send mail to local domain
+                if (domain == localdomain)
+                {
+                    foreach (var recipient in recipientsInDomain)
+                    {
+                        var recipientAddress = recipient.Mailbox.Address;
+                        if (recipientAddress != null)
+                        {
+                            var emaildata = new EmailStorageRequest
+                            {
+                                From = senderEmail,
+                                Recipients = recipientAddress,
+                                EmailData = signedMessage.Result.ToString()
+                            };
+
+                            await _receivebox.StoreEmail(emaildata);
+                            await _accountDB.UpdateDeliveryReport(isSaved, recipientAddress);
+                            Console.WriteLine($"Email sent to {recipientAddress} via local domain.");
+                        }
+                    }
+
+                    continue;
+                }
+                // code from here to external Domain
                 try
                 {
                     var mxRecord = await GetMxRecordAsync(domain);

@@ -79,7 +79,11 @@ namespace GPTMailServer.Data.Repo
             }
             if (email.MessageId == null)
             {
-                throw new ArgumentException("Email message ID is missing");
+                email.MessageId = ExtractMessageId(email.Headers);
+                if (email.MessageId== null)
+                {
+                    throw new ArgumentException("Email message ID is missing");
+                }
             }
 
 
@@ -230,7 +234,6 @@ namespace GPTMailServer.Data.Repo
             }
         }
 
-
         // Helper method to decode quoted-printable content
         private string GenerateThreadId(ParsedEmail email)
         {
@@ -240,7 +243,6 @@ namespace GPTMailServer.Data.Repo
             // Removed the reference to 'email.References' as it does not exist in ParsedEmail
             return Guid.NewGuid().ToString();
         }
-
 
         private async Task SaveAttachments(MailDbContext context, IEnumerable<ParsedAttachment> attachments, long inboxId)
         {
@@ -274,9 +276,6 @@ namespace GPTMailServer.Data.Repo
             }
             
         }
-
-
-
 
         //// Simplified email parser - in production use MimeKit or similar
         private ParsedEmail ParseEmailData(string emailData)
@@ -337,6 +336,22 @@ namespace GPTMailServer.Data.Repo
 
             email.TextBody = bodyBuilder.ToString();
             return email;
+        }
+
+        private string ExtractMessageId(Dictionary<string, string> headers)
+        {
+            var messageIdKeys = new[] { "Message-Id", "message-id", "Message-ID", "Message.id", "message.id", "Message.Id", "Message.ID" };
+
+            foreach (var key in messageIdKeys)
+            {
+                if (headers.TryGetValue(key, out var value))
+                {
+                    // Remove angle brackets if present
+                    return value.TrimStart('<').TrimEnd('>');
+                }
+            }
+
+            return Guid.NewGuid().ToString();  // or generate a new one if preferred
         }
     }
 }

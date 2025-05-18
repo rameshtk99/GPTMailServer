@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS SentBox (
     MessageId varchar(255) UNIQUE,
     InReplyTo varchar(255),
     ThreadId varchar(255),
+    IsDelete boolean not null default false,
     Headers jsonb,
     DeliveryStatus varchar(50) DEFAULT 'sent'
 );

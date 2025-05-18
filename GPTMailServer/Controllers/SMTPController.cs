@@ -1,9 +1,11 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Management;
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using GPTMailServer.Data.Repo;
 using GPTMailServer.Models;
+using GPTMailServer.Services;
 using GPTMailServer.Services.Account;
 using GPTMailServer.Services.Send;
 using Microsoft.AspNetCore.Mvc;
@@ -21,23 +23,37 @@ namespace GPTMailServer.Controllers
         private readonly IConfiguration _config;
         private readonly ReceiveMailInbox _mailInbox;
         private readonly AccountService _accService;
-        public SMTPController(ILogger<SMTPController> logger, MailDataValidation validate, IConfiguration config, ReceiveMailInbox mailInbox, AccountService accService)
+        private readonly LogWriter _log;
+        public SMTPController(ILogger<SMTPController> logger, MailDataValidation validate, IConfiguration config, ReceiveMailInbox mailInbox, AccountService accService, LogWriter log)
         {
             _logger = logger;
             _validate = validate;
             _config = config;
             _mailInbox = mailInbox;
             _accService = accService;
+            _log = log;
         }
 
         private bool IsAuthorized(HttpContext context)
         {
-            if (!context.Request.Headers.ContainsKey("Authorization"))
-                return false;
+            _log.WriteLog("IsAuthorized called.");
+            foreach (var header in context.Request.Headers)
+            {
+                _log.WriteLog($"Header: {header.Key} = {header.Value}");
+            }
 
+            if (!context.Request.Headers.ContainsKey("Authorization"))
+            {
+                _log.WriteLog("!context.Request.Headers.ContainsKey(Authorization)");
+                return false;
+            }
             var authHeader = context.Request.Headers["Authorization"].ToString();
             if (!authHeader.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
+            {
+                _log.WriteLog("!authHeader.StartsWith(Basic', StringComparison.OrdinalIgnoreCase)");
                 return false;
+            }
+                
 
             var encodedUsernamePassword = authHeader.Substring("Basic ".Length).Trim();
             var decodedUsernamePassword = Encoding.UTF8.GetString(Convert.FromBase64String(encodedUsernamePassword));
@@ -53,6 +69,7 @@ namespace GPTMailServer.Controllers
             }
             else
             {
+                _log.WriteLog("Credential not match.");
                 return false;
             }
         }
@@ -272,19 +289,12 @@ namespace GPTMailServer.Controllers
         [HttpPost("inbox")]
         public async Task<IActionResult> Post([FromBody] EmailStorageRequest emailRequest)
         {
-            
-            
             // Check if request is from localhost
             var remoteIp = HttpContext.Connection.RemoteIpAddress;
 
-            if (remoteIp == null || !(IPAddress.IsLoopback(remoteIp)))
+            if (remoteIp == null || (IsLocalRequest(remoteIp)== false))
             {
                 return StatusCode(StatusCodes.Status403Forbidden, "Access denied.");
-            }
-
-            if (!IsAuthorized(HttpContext))
-            {
-                return Unauthorized("Unauthorized Access.");
             }
 
             try
@@ -323,74 +333,21 @@ namespace GPTMailServer.Controllers
             }
         }
 
-
-
-        // Server info api started from here
-        //[HttpGet("SystemInfo")]
-        public IActionResult GetSystemInfo()
+        bool IsLocalRequest(IPAddress remoteIp)
         {
-            var systemInfo = new Dictionary<string, object>
-            {
-                ["Processor"] = GetCpuInfo(),
-                ["RAM"] = GetRamInfo(),
-                ["HDD"] = GetHddInfo()
-            };
+            // Allow loopback (localhost)
+            if (IPAddress.IsLoopback(remoteIp))
+                return true;
 
-            return Ok(systemInfo);
-        }
-        private string GetCpuInfo()
-        {
-            if (!OperatingSystem.IsWindows())
-            {
-                return "Windows-only feature";
-            }
+            byte[] ipBytes = remoteIp.GetAddressBytes();
 
-            try
-            {
-                using var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_Processor");
-                var cpu = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
-                return cpu?["Name"]?.ToString() ?? "Unknown";
-            }
-            catch (Exception ex)
-            {
-                return $"Error: {ex.Message}";
-            }
-        }
-        private string GetRamInfo()
-        {
-            if (!OperatingSystem.IsWindows())
-            {
-                return "Windows-only feature";
-            }
+            // Check if IP is in private ranges
+            var localIps = Dns.GetHostAddresses(Dns.GetHostName())
+                      .Where(ip => ip.AddressFamily == AddressFamily.InterNetwork || ip.AddressFamily == AddressFamily.InterNetworkV6)
+                      .ToList();
 
-            try
-            {
-                using var searcher = new ManagementObjectSearcher("SELECT Capacity FROM Win32_PhysicalMemory");
-                var capacities = searcher.Get().Cast<ManagementObject>()
-                    .Select(item => Convert.ToUInt64(item["Capacity"] ?? 0UL));
+            return localIps.Contains(remoteIp);
+        }
 
-                ulong totalRam = capacities.Aggregate(0UL, (sum, capacity) => sum + capacity);
-                return $"{totalRam / (1024UL * 1024UL * 1024UL)} GB";
-            }
-            catch (Exception ex)
-            {
-                return $"Error: {ex.Message}";
-            }
-        }
-        private List<string> GetHddInfo()
-        {
-            try
-            {
-                return DriveInfo.GetDrives()
-                    .Where(d => d.IsReady)
-                    .Select(d => $"{d.Name} - {d.TotalSize / (1024L * 1024L * 1024L)} GB")
-                    .ToList();
-            }
-            catch (Exception ex)
-            {
-                return new List<string> { $"Error: {ex.Message}" };
-            }
-        }
-        //serve info api ended here 
     }
 }

@@ -104,10 +104,19 @@ namespace GPTMailServer.Controllers
             if (!ModelState.IsValid)
                 return View(model);
 
+            var emailDomain = await _accService.getDomain();
+
             // Validate Email Address format
             if (!new EmailAddressAttribute().IsValid(model.EmailAddress))
             {
                 ModelState.AddModelError("EmailAddress", "Invalid email address format.");
+                return View(model);
+            }
+
+            // Check if email ends with the configured domain
+            if (!model.EmailAddress.EndsWith($"@{emailDomain}", StringComparison.OrdinalIgnoreCase))
+            {
+                ModelState.AddModelError("EmailAddress", $"Email must be from {emailDomain} domain.");
                 return View(model);
             }
 
@@ -134,7 +143,7 @@ namespace GPTMailServer.Controllers
 
                 if (!phoneNumberUtil.IsValidNumber(phoneNumber))
                 {
-                    ModelState.AddModelError("MobileNo", "Invalid mobile number for the specified country.");
+                    ModelState.AddModelError("MobileNo", "Invalid mobile number.");
                     return View(model);
                 }
             }
@@ -200,6 +209,13 @@ namespace GPTMailServer.Controllers
             return RedirectToAction("Index", "Home");
         }
 
+        [HttpGet]
+        public async Task<IActionResult> getdomain()
+        {
+            var domain = await _accService.getDomain();
+            return Json(new { domain });
+            //return View(domain);
+        }
 
         [HttpPost]
         [ValidateAntiForgeryToken]

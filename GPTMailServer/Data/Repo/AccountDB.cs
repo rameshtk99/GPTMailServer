@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MimeKit;
 using Npgsql;
+using Org.BouncyCastle.Asn1.X509;
 using static GPTMailServer.Models.Helper;
 using static GPTMailServer.Models.MailDbModel;
 using static GPTMailServer.Models.ViewModel.AccountViewModel;
@@ -23,6 +24,15 @@ namespace GPTMailServer.Data.Repo
             _config = config;
         }
 
+        public async Task<string> getDomain()
+        {
+            var domain = _config["SMTP:Domain"];
+            if (string.IsNullOrEmpty(domain))
+            {
+                throw new ArgumentNullException("Domain is not configured");
+            }
+            return await Task.FromResult(domain ?? string.Empty);
+        }
         public async Task<bool> IsEmailRegistered(string email)
         {
             return await _context.MailUsers

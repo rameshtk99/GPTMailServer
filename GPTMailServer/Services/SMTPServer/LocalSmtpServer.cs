@@ -2,7 +2,6 @@
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
-using GPTMailServer.Data.Repo;
 using GPTMailServer.Models;
 using GPTMailServer.Services.Receive;
 using GPTMailServer.Services.Send;
@@ -86,7 +85,7 @@ namespace GPTMailServer.Services.SMTPServer
 
                     bool isAuthorized = await _rvalid.ValidateSPF(domain, clientIP);
 
-                    isAuthorized = true; // just for deubg 
+                    //isAuthorized = true; // just for deubg 
 
                     if (isAuthorized)
                         await writer.WriteLineAsync("250 OK");
@@ -194,23 +193,29 @@ namespace GPTMailServer.Services.SMTPServer
             {
                 using var httpClient = new HttpClient();
 
-                var auth = await _auth.GetAuthenticationAsync();
-
-                var byteArray = Encoding.ASCII.GetBytes($"{auth.Username}:{auth.Password}");
-                httpClient.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", Convert.ToBase64String(byteArray));
-
                 var json = JsonSerializer.Serialize(emailData);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
                 var apiUrl = $"{localurl.TrimEnd('/')}/API/mail/inbox";
-
+                
                 var response = await httpClient.PostAsync(apiUrl, content);
+                if(!response.IsSuccessStatusCode)
+                {
+                    //Console.WriteLine($"Error saving email to API: {response.StatusCode}");
+                    _log.WriteLog($"Error saving email to API: {response.StatusCode}");
+                }
+                else
+                {
+                    //Console.WriteLine("Email saved successfully.");
+                    _log.WriteLog("Email saved successfully.");
+                }
 
                 return response.IsSuccessStatusCode;
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Error saving email to API: {ex.Message}");
+                //Console.WriteLine($"Error saving email to API: {ex.Message}");
+                _log.WriteLog($"Error saving email to API: {ex.Message}");
                 return false;
             }
         }

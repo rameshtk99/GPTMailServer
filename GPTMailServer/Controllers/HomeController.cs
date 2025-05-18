@@ -8,11 +8,8 @@ using System.Diagnostics;
 using System.Security.Claims;
 using static GPTMailServer.Models.ViewModel.AccountViewModel;
 using GPTMailServer.Models.ViewModel;
-using static Org.BouncyCastle.Math.EC.ECCurve;
 using System.ComponentModel.DataAnnotations;
-using GPTMailServer.Services.Receive;
 using GPTMailServer.Services.Send;
-using Org.BouncyCastle.Cms;
 
 namespace GPTMailServer.Controllers
 {

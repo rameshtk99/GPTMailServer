@@ -23,6 +23,12 @@ namespace GPTMailServer.Services.Account
             _encryption = encryption;
             _sendMail = sendMail;
         }
+
+        public async Task<string> getDomain()
+        {
+            var result = await _accountDB.getDomain();
+            return result;
+        }
         public async Task<DataResult> CreateMailUser(RegisterViewModel email)
         {
             //Convert model RegisterViewModel to MailUser
