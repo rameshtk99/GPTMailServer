@@ -3,11 +3,13 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using GPTMailServer.Data.Repositories;
+using GPTMailServer.Infrastructure;
 using GPTMailServer.Models.ViewModel;
 using GPTMailServer.Services.Account;
 using GPTMailServer.Services.Mail;
 using GPTMailServer.Services.Security;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using static GPTMailServer.Models.MailDbModel;
 
 namespace GPTMailServer.Services.Admin
@@ -37,6 +39,7 @@ namespace GPTMailServer.Services.Admin
         private readonly DkimKeyService _keys;
         private readonly DkimSigningService _dkim;
         private readonly LocalDomainService _domains;
+        private readonly IMemoryCache _cache;
         private readonly ILogger<MasterSettingsService> _logger;
 
         public MasterSettingsService(
@@ -44,8 +47,10 @@ namespace GPTMailServer.Services.Admin
             DkimKeyService keys,
             DkimSigningService dkim,
             LocalDomainService domains,
+            IMemoryCache cache,
             ILogger<MasterSettingsService> logger)
         {
+            _cache = cache;
             _repo = repo;
             _keys = keys;
             _dkim = dkim;
@@ -451,6 +456,9 @@ namespace GPTMailServer.Services.Admin
             user.salt = PasswordHasher.ModernSaltMarker;
             Audit(actor, "reset password", "mailbox", user.emailaddress, null);
             await _repo.SaveAsync(ct);
+
+            // Sessions signed in with the old password end on their next request.
+            ActiveUserValidator.Forget(_cache, mailUserId);
             return AdminResult.Ok(mailUserId);
         }
 

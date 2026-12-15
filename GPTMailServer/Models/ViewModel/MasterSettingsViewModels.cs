@@ -134,7 +134,7 @@ namespace GPTMailServer.Models.ViewModel
         public string FullName { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Enter the user name (the part before @).")]
-        [RegularExpression("^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$", ErrorMessage = "Use letters, numbers, dots, dashes or underscores.")]
+        [RegularExpression(@"^(?!.*\.\.)[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$", ErrorMessage = "Use letters, numbers, dots, dashes or underscores, with no two dots in a row.")]
         [Display(Name = "User name")]
         public string UserName { get; set; } = string.Empty;
 

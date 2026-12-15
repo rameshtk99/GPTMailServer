@@ -1,6 +1,8 @@
 using GPTMailServer.Data.Repositories;
 using GPTMailServer.Models.ViewModel;
+using GPTMailServer.Options;
 using GPTMailServer.Services.Security;
+using Microsoft.Extensions.Options;
 using PhoneNumbers;
 using static GPTMailServer.Models.MailDbModel;
 
@@ -12,12 +14,25 @@ namespace GPTMailServer.Services.Account
     {
         private static readonly PhoneNumberUtil PhoneUtil = PhoneNumberUtil.GetInstance();
 
+        /// <summary>
+        /// Role names (RFC 2142 and common system senders) that nobody may take through self sign-up,
+        /// because mail for them belongs to the domain's owner. An admin can still create them in Master Settings.
+        /// </summary>
+        public static readonly IReadOnlySet<string> ReservedUserNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "postmaster", "abuse", "hostmaster", "webmaster", "mailer-daemon", "noreply", "no-reply", "root"
+        };
+
+        private const string ReservedNameError = "That user name is reserved. Try another.";
+
         private readonly AccountRepository _accounts;
+        private readonly IOptionsMonitor<AdminOptions> _admins;
         private readonly ILogger<AccountService> _logger;
 
-        public AccountService(AccountRepository accounts, ILogger<AccountService> logger)
+        public AccountService(AccountRepository accounts, IOptionsMonitor<AdminOptions> admins, ILogger<AccountService> logger)
         {
             _accounts = accounts;
+            _admins = admins;
             _logger = logger;
         }
 
@@ -40,7 +55,12 @@ namespace GPTMailServer.Services.Account
 
             if (result == PasswordVerification.SuccessRehashNeeded)
             {
-                await _accounts.UpdatePasswordAsync(user.mailuserid, PasswordHasher.Hash(password), PasswordHasher.ModernSaltMarker, ct);
+                var upgraded = PasswordHasher.Hash(password);
+                await _accounts.UpdatePasswordAsync(user.mailuserid, upgraded, PasswordHasher.ModernSaltMarker, ct);
+
+                // Keep the returned user in step with the database, so the sign-in cookie gets the new session stamp.
+                user.passwordhash = upgraded;
+                user.salt = PasswordHasher.ModernSaltMarker;
                 _logger.LogInformation("Upgraded the password hash for user {UserId}", user.mailuserid);
             }
 
@@ -62,10 +82,21 @@ namespace GPTMailServer.Services.Account
                 return new RegisterResult(false, "No more accounts can be created on this domain. Contact the administrator.", null);
             }
 
-            var email = $"{model.UserName.Trim().ToLowerInvariant()}@{domain}";
+            var userName = model.UserName.Trim().ToLowerInvariant();
+            if (ReservedUserNames.Contains(userName))
+            {
+                return new RegisterResult(false, ReservedNameError, null);
+            }
+
+            var email = $"{userName}@{domain}";
             if (email.Length > 100)
             {
                 return new RegisterResult(false, "That email address is too long.", null);
+            }
+
+            if (await IsClaimedAdminAddressAsync(email, ct))
+            {
+                return new RegisterResult(false, ReservedNameError, null);
             }
 
             if (await _accounts.EmailExistsAsync(email, ct))
@@ -111,6 +142,26 @@ namespace GPTMailServer.Services.Account
             }
 
             return new RegisterResult(true, null, user);
+        }
+
+        /// <summary>
+        /// An address listed in Admin:Emails gets Master Settings as soon as a mailbox exists for it. Self sign-up of
+        /// such an address is allowed only to create the very first admin mailbox; after that, admins add mailboxes.
+        /// </summary>
+        private async Task<bool> IsClaimedAdminAddressAsync(string email, CancellationToken ct)
+        {
+            var admins = _admins.CurrentValue;
+            if (!admins.IsAdmin(email))
+            {
+                return false;
+            }
+
+            var listed = admins.Emails
+                .Where(e => !string.IsNullOrWhiteSpace(e))
+                .Select(e => e.Trim().ToLowerInvariant())
+                .Distinct()
+                .ToList();
+            return await _accounts.AnyMailboxExistsAsync(listed, ct);
         }
 
         /// <summary>

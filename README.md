@@ -76,7 +76,9 @@ One server hosts mail for many clients, each with its own domains. Everything is
 - **Mailboxes**: create mailboxes per domain (the domain's limit applies), reset passwords, and switch mailboxes off and on.
 - **API keys**: create keys per client for the systems that send mail through the API. A key is shown once when it is made; only its hash is stored. A key can only send from its own client's active domains, and can be revoked at any time.
 
-The sign-up page lists only active domains that allow sign-up.
+The sign-up page lists only active domains that allow sign-up. Self sign-up can't take role names (postmaster, abuse, hostmaster, webmaster, mailer-daemon, noreply, no-reply, root); an admin can still create those mailboxes. An address listed in `Admin:Emails` can be signed up only while no listed admin has a mailbox yet, so the first admin can register and nobody can claim a second admin address afterwards. Create the first admin mailbox before opening the site to the public.
+
+When an admin resets a mailbox password, sessions signed in with the old password end on their next request.
 
 **Upgrading from the config-only setup**: on first start, domains already in the database and those in `SMTP:Domain` and `SMTP:AdditionalDomains` are put under a client named "Default client", with sign-up left on and their DKIM key files still used, so nothing changes for existing users. Rename that client and move keys into the database from Master Settings when convenient.
 

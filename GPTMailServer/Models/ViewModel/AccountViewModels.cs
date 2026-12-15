@@ -24,7 +24,7 @@ namespace GPTMailServer.Models.ViewModel
     public class RegisterViewModel
     {
         [Required(ErrorMessage = "Enter your full name.")]
-        [StringLength(255, MinimumLength = 2)]
+        [StringLength(100, MinimumLength = 2, ErrorMessage = "Use 2 to 100 characters.")]
         [Display(Name = "Full name")]
         public string FullName { get; set; } = string.Empty;
 
@@ -43,7 +43,7 @@ namespace GPTMailServer.Models.ViewModel
         public string MobileNo { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Choose a user name.")]
-        [RegularExpression("^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$", ErrorMessage = "Use letters, numbers, dots, dashes or underscores.")]
+        [RegularExpression(@"^(?!.*\.\.)[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$", ErrorMessage = "Use letters, numbers, dots, dashes or underscores, with no two dots in a row.")]
         [Display(Name = "User name")]
         public string UserName { get; set; } = string.Empty;
 

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Claims;
+using GPTMailServer.Infrastructure;
 using GPTMailServer.Models.ViewModel;
 using GPTMailServer.Services.Account;
 using Microsoft.AspNetCore.Authentication;
@@ -122,7 +123,8 @@ namespace GPTMailServer.Controllers
             {
                 new(ClaimTypes.NameIdentifier, user.mailuserid.ToString(CultureInfo.InvariantCulture)),
                 new(ClaimTypes.Name, user.fullname),
-                new(ClaimTypes.Email, user.emailaddress)
+                new(ClaimTypes.Email, user.emailaddress),
+                new(SessionStamp.ClaimType, SessionStamp.For(user.passwordhash))
             };
 
             var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
