@@ -70,7 +70,13 @@ namespace GPTMailServer.Infrastructure
             }
         }
 
-        /// <summary>Adds every configured domain to domainlist. Existing rows, including switched-off ones, are left alone.</summary>
+        /// <summary>Name of the client that owns domains which come from configuration rather than Master Settings.</summary>
+        public const string DefaultClientName = "Default client";
+
+        /// <summary>
+        /// Adds every configured domain to domainlist under the "Default client" (created when needed), with sign-up
+        /// on as before. Existing rows, including switched-off ones, are left alone; Master Settings manages them from then on.
+        /// </summary>
         public static async Task EnsureDomainsAsync(MailDbContext db, SmtpOptions smtp, ILogger logger, CancellationToken ct = default)
         {
             var configured = new[] { smtp.Domain }
@@ -93,9 +99,16 @@ namespace GPTMailServer.Infrastructure
                 return;
             }
 
+            var client = await db.Clients.FirstOrDefaultAsync(c => c.Name == DefaultClientName, ct);
+            if (client == null)
+            {
+                client = new Client { Name = DefaultClientName, Notes = "Owns the domains set in SMTP:Domain and SMTP:AdditionalDomains. Rename it in Master Settings." };
+                db.Clients.Add(client);
+            }
+
             foreach (var name in added)
             {
-                db.DomainLists.Add(new DomainList { DomainName = name });
+                db.DomainLists.Add(new DomainList { DomainName = name, Client = client, AllowSignUp = true, DkimSelector = string.IsNullOrWhiteSpace(smtp.Selector) ? "default" : smtp.Selector });
             }
 
             try

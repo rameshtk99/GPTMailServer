@@ -30,6 +30,9 @@ namespace GPTMailServer.Data
 
         public DbSet<MailUser> MailUsers => Set<MailUser>();
         public DbSet<DomainList> DomainLists => Set<DomainList>();
+        public DbSet<Client> Clients => Set<Client>();
+        public DbSet<ClientApiKey> ClientApiKeys => Set<ClientApiKey>();
+        public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
         public DbSet<Inbox> Inboxes => Set<Inbox>();
         public DbSet<InboxAttachment> InboxAttachments => Set<InboxAttachment>();
@@ -49,11 +52,64 @@ namespace GPTMailServer.Data
         {
             modelBuilder.Entity<DomainList>(e =>
             {
-                e.ToTable("domainlist", t => t.HasCheckConstraint("ck_domainlist_lowercase", "domainname = lower(domainname)"));
+                e.ToTable("domainlist", t =>
+                {
+                    t.HasCheckConstraint("ck_domainlist_lowercase", "domainname = lower(domainname)");
+                    t.HasCheckConstraint("ck_domainlist_maxusers", "maxusers IS NULL OR maxusers > 0");
+                });
                 e.HasKey(d => d.DomainListId);
                 e.Property(d => d.DomainName).HasMaxLength(253);
                 e.HasIndex(d => d.DomainName).IsUnique();
                 e.Property(d => d.CreatedAt).HasDefaultValueSql("now()");
+                e.Property(d => d.UpdatedAt).HasDefaultValueSql("now()");
+                e.Property(d => d.DkimSelector).HasMaxLength(63).HasDefaultValue("default");
+                e.Property(d => d.DkimPublicKey).HasMaxLength(1000);
+                e.Property(d => d.PostmasterAddress).HasMaxLength(AddressLength);
+                e.Property(d => d.Notes).HasMaxLength(2000);
+                e.HasIndex(d => d.ClientId);
+                e.HasOne(d => d.Client).WithMany(c => c.Domains).HasForeignKey(d => d.ClientId).OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<Client>(e =>
+            {
+                e.ToTable("client");
+                e.HasKey(c => c.ClientId);
+                e.Property(c => c.Name).HasMaxLength(200);
+                e.HasIndex(c => c.Name).IsUnique();
+                e.Property(c => c.ContactPerson).HasMaxLength(200);
+                e.Property(c => c.Phone).HasMaxLength(30);
+                e.Property(c => c.Email).HasMaxLength(AddressLength);
+                e.Property(c => c.Address).HasMaxLength(500);
+                e.Property(c => c.Notes).HasMaxLength(2000);
+                e.Property(c => c.CreatedAt).HasDefaultValueSql("now()");
+                e.Property(c => c.UpdatedAt).HasDefaultValueSql("now()");
+            });
+
+            modelBuilder.Entity<ClientApiKey>(e =>
+            {
+                e.ToTable("clientapikey");
+                e.HasKey(k => k.ClientApiKeyId);
+                e.Property(k => k.Name).HasMaxLength(100);
+                e.Property(k => k.KeyPrefix).HasMaxLength(16);
+                e.Property(k => k.KeyHash).HasMaxLength(64).IsFixedLength();
+                e.HasIndex(k => k.KeyHash).IsUnique();
+                e.HasIndex(k => k.ClientId);
+                e.Property(k => k.CreatedAt).HasDefaultValueSql("now()");
+                e.HasOne(k => k.Client).WithMany().HasForeignKey(k => k.ClientId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<AuditLog>(e =>
+            {
+                e.ToTable("auditlog");
+                e.HasKey(a => a.AuditLogId);
+                e.Property(a => a.ActorEmail).HasMaxLength(AddressLength);
+                e.Property(a => a.Action).HasMaxLength(50);
+                e.Property(a => a.Entity).HasMaxLength(50);
+                e.Property(a => a.EntityKey).HasMaxLength(AddressLength);
+                e.Property(a => a.Details).HasMaxLength(2000);
+                e.Property(a => a.IpAddress).HasMaxLength(64);
+                e.Property(a => a.CreatedAt).HasDefaultValueSql("now()");
+                e.HasIndex(a => a.CreatedAt).IsDescending();
             });
 
             modelBuilder.Entity<MailUser>(e =>

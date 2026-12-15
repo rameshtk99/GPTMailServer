@@ -176,7 +176,10 @@ namespace GPTMailServer.Services.Mail
             return result;
         }
 
-        /// <summary>Finds the mailbox for an address. postmaster@ and abuse@ go to the default sender's mailbox.</summary>
+        /// <summary>
+        /// Finds the mailbox for an address. postmaster@ and abuse@ go to the domain's own postmaster mailbox
+        /// (Master Settings), or to SMTP:DefaultSenderId when the domain has none.
+        /// </summary>
         public async Task<MailUser?> ResolveMailboxAsync(string address, CancellationToken ct)
         {
             var user = await _accounts.FindActiveByEmailAsync(address, ct);
@@ -187,9 +190,22 @@ namespace GPTMailServer.Services.Mail
 
             var at = address.LastIndexOf('@');
             var local = at > 0 ? address[..at] : address;
-            if (RoleMailboxes.Contains(local, StringComparer.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(_smtp.DefaultSenderId))
+            if (RoleMailboxes.Contains(local, StringComparer.OrdinalIgnoreCase))
             {
-                return await _accounts.FindActiveByEmailAsync(_smtp.DefaultSenderId, ct);
+                var rules = await _accounts.GetSignUpRulesAsync(LocalDomainService.DomainOf(address), ct);
+                if (!string.IsNullOrWhiteSpace(rules?.PostmasterAddress))
+                {
+                    var postmaster = await _accounts.FindActiveByEmailAsync(rules.PostmasterAddress, ct);
+                    if (postmaster != null)
+                    {
+                        return postmaster;
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(_smtp.DefaultSenderId))
+                {
+                    return await _accounts.FindActiveByEmailAsync(_smtp.DefaultSenderId, ct);
+                }
             }
 
             return null;

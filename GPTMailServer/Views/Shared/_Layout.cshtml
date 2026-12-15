@@ -1,4 +1,6 @@
+@using Microsoft.AspNetCore.Authorization
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@inject Microsoft.AspNetCore.Authorization.IAuthorizationService Authorization
 @{
     var folder = ViewData["Folder"] as MailboxFolder?;
     var searchAction = folder switch
@@ -14,6 +16,8 @@
     var email = User.GetEmail();
     var initial = string.IsNullOrEmpty(displayName) ? "?" : displayName.Substring(0, 1).ToUpperInvariant();
     var title = ViewData["Title"] as string;
+    var isAdmin = (await Authorization.AuthorizeAsync(User, AdminPolicies.MasterAdmin)).Succeeded;
+    var inSettings = ViewData["Tab"] is MasterSettingsTab;
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -36,12 +40,20 @@
             <button type="submit" class="icon-btn" aria-label="Search mail" title="Search">@Icons.Get("search", 22)</button>
             <input type="search" name="q" value="@(Context.Request.Query["q"])" placeholder="Search mail" aria-label="Search mail" maxlength="200" autocomplete="off" />
         </form>
+        @if (isAdmin)
+        {
+            <a class="icon-btn @(inSettings ? "active" : "")" asp-controller="MasterSettings" asp-action="Index" aria-label="Master Settings" title="Master Settings">@Icons.Get("settings", 24)</a>
+        }
         <div class="account">
             <button type="button" class="avatar" id="account-toggle" aria-haspopup="true" aria-expanded="false" title="@displayName (@email)">@initial</button>
             <div class="account-menu" id="account-menu" hidden>
                 <div class="avatar avatar-lg">@initial</div>
                 <div class="account-name">Hi, @displayName!</div>
                 <div class="account-email">@email</div>
+                @if (isAdmin)
+                {
+                    <a class="btn btn-outline account-settings" asp-controller="MasterSettings" asp-action="Index">@Icons.Get("settings", 18) Master Settings</a>
+                }
                 <form method="post" asp-controller="Account" asp-action="Logout">
                     <button type="submit" class="btn btn-outline">@Icons.Get("logout", 18) Sign out</button>
                 </form>
@@ -53,6 +65,12 @@
         <aside class="sidebar" id="sidebar">
             <button type="button" class="compose-btn" data-compose="new">@Icons.Get("edit", 22) <span>Compose</span></button>
             @await Component.InvokeAsync("FolderNav", new { active = folder })
+            @if (isAdmin)
+            {
+                <nav class="folders admin-nav" aria-label="Administration">
+                    <a class="folder @(inSettings ? "active" : "")" asp-controller="MasterSettings" asp-action="Index">@Icons.Get("settings", 20) <span class="folder-name">Master Settings</span></a>
+                </nav>
+            }
         </aside>
         <main class="content" id="content">
             @RenderBody()

@@ -14,7 +14,9 @@ namespace GPTMailServer.Controllers
 {
     /// <summary>
     /// The mail API used by other applications. Routes and request shapes are unchanged from the earlier version.
-    /// Calls need HTTP Basic credentials that match MailApi:Username and MailApi:Password in configuration.
+    /// Calls need either HTTP Basic credentials that match MailApi:Username and MailApi:Password (server-wide), or a
+    /// client's API key from Master Settings in the X-Api-Key header (or "Authorization: Bearer"), which may only send
+    /// from that client's own domains.
     /// </summary>
     [Route("api/mail")]
     [ApiController]
@@ -26,6 +28,7 @@ namespace GPTMailServer.Controllers
         private readonly OutgoingMailService _outgoing;
         private readonly InboundMailStore _inbound;
         private readonly Data.Repositories.AccountRepository _accounts;
+        private readonly Data.Repositories.MasterSettingsRepository _master;
         private readonly SmtpOptions _smtp;
         private readonly ILogger<SMTPController> _logger;
 
@@ -34,6 +37,7 @@ namespace GPTMailServer.Controllers
             OutgoingMailService outgoing,
             InboundMailStore inbound,
             Data.Repositories.AccountRepository accounts,
+            Data.Repositories.MasterSettingsRepository master,
             IOptions<SmtpOptions> smtp,
             ILogger<SMTPController> logger)
         {
@@ -41,6 +45,7 @@ namespace GPTMailServer.Controllers
             _outgoing = outgoing;
             _inbound = inbound;
             _accounts = accounts;
+            _master = master;
             _smtp = smtp.Value;
             _logger = logger;
         }
@@ -123,15 +128,28 @@ namespace GPTMailServer.Controllers
             string? sender, string? senderName, List<string>? to, List<string>? cc, List<string>? bcc,
             string? subject, string? body, List<IFormFile>? files, CancellationToken ct)
         {
-            if (!_credentials.IsAuthorized(Request.Headers.Authorization))
+            var serverWide = _credentials.IsAuthorized(Request.Headers.Authorization);
+            long? clientId = null;
+            if (!serverWide)
             {
-                return Unauthorized("Unauthorized Access.");
+                var apiKey = ReadApiKey();
+                clientId = apiKey == null ? null : await _master.FindClientForApiKeyAsync(Services.Admin.MasterSettingsService.HashApiKey(apiKey), ct);
+                if (clientId == null)
+                {
+                    return Unauthorized("Unauthorized Access.");
+                }
             }
 
-            var from = string.IsNullOrWhiteSpace(sender) ? _smtp.DefaultSenderId : sender.Trim();
+            // A client's key must name its sender; the server's default sender belongs to no client.
+            var from = string.IsNullOrWhiteSpace(sender) ? (serverWide ? _smtp.DefaultSenderId : null) : sender.Trim();
             if (string.IsNullOrWhiteSpace(from) || !Services.Smtp.SmtpSession.IsValidMailbox(from))
             {
                 return BadRequest("Invalid Sender Email Address.");
+            }
+
+            if (clientId.HasValue && !await _master.ClientOwnsActiveDomainAsync(clientId.Value, LocalDomainService.DomainOf(from), ct))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, "This API key may only send from its own client's domains.");
             }
 
             if (!TryAddresses(to, out var toList) || !TryAddresses(cc, out var ccList) || !TryAddresses(bcc, out var bccList)
@@ -182,6 +200,25 @@ namespace GPTMailServer.Controllers
                 _logger.LogError(ex, "API send failed");
                 return StatusCode(500, "Error Sending Mail. See the server log for details.");
             }
+        }
+
+        /// <summary>A client API key from X-Api-Key or "Authorization: Bearer", or null when none was sent.</summary>
+        private string? ReadApiKey()
+        {
+            string? value = Request.Headers["X-Api-Key"];
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                var auth = Request.Headers.Authorization.ToString();
+                if (auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                {
+                    value = auth[7..];
+                }
+            }
+
+            value = value?.Trim();
+            return string.IsNullOrEmpty(value) || value.Length > 200 || !value.StartsWith(Services.Admin.MasterSettingsService.ApiKeyPrefix, StringComparison.Ordinal)
+                ? null
+                : value;
         }
 
         private static bool TryAddresses(List<string>? input, out List<MailboxAddress> result)

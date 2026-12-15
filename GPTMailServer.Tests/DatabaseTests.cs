@@ -142,6 +142,8 @@ namespace GPTMailServer.Tests
 
             Assert.Equal(2L, await db.ScalarAsync<long>("SELECT count(*) FROM domainlist"));
             Assert.False(await db.ScalarAsync<bool>("SELECT isactive FROM domainlist WHERE domainname = 'second.example'"));
+            Assert.Equal(1L, await db.ScalarAsync<long>("SELECT count(*) FROM client"));
+            Assert.Equal(2L, await db.ScalarAsync<long>("SELECT count(*) FROM domainlist d JOIN client c ON c.clientid = d.clientid WHERE c.name = 'Default client' AND d.allowsignup"));
         }
 
         [PostgresFact]
@@ -149,7 +151,8 @@ namespace GPTMailServer.Tests
         {
             await using var db = await TempDatabase.CreateAsync();
             await db.MigrateAsync();
-            await db.ExecuteAsync("INSERT INTO domainlist (domainname, isactive, isdelete) VALUES ('test.local', true, false)");
+            await db.ExecuteAsync("INSERT INTO client (name, isactive) VALUES ('Test client', true)");
+            await db.ExecuteAsync("INSERT INTO domainlist (domainname, isactive, isdelete, clientid) VALUES ('test.local', true, false, 1)");
             const string user = "INSERT INTO mailuser (fullname, gender, dateofbirth, mobileno, emailaddress, passwordhash, salt, isactive, isdelete, domainlistid) " +
                                 "VALUES ('A', 'M', '1990-01-01', '+9779841000000', '{0}', 'x', 'y', true, false, {1})";
             await db.ExecuteAsync(string.Format(user, "a@test.local", 1));
@@ -157,7 +160,10 @@ namespace GPTMailServer.Tests
             await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync(string.Format(user, "a@test.local", 1)));   // duplicate address
             await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync(string.Format(user, "B@test.local", 1)));   // not lower case
             await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync(string.Format(user, "c@test.local", 99)));  // unknown domain
-            await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync("INSERT INTO domainlist (domainname, isactive, isdelete) VALUES ('Upper.Example', true, false)"));
+            await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync("INSERT INTO domainlist (domainname, isactive, isdelete, clientid) VALUES ('Upper.Example', true, false, 1)"));
+            await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync("INSERT INTO domainlist (domainname, isactive, isdelete, clientid) VALUES ('other.example', true, false, 99)")); // unknown client
+            await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync("INSERT INTO domainlist (domainname, isactive, isdelete, clientid, maxusers) VALUES ('zero.example', true, false, 1, 0)")); // limit must be positive
+            await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync("INSERT INTO client (name, isactive) VALUES ('Test client', true)")); // duplicate client name
         }
 
         [PostgresFact]
@@ -169,7 +175,7 @@ namespace GPTMailServer.Tests
             long asha, bikash, ashaMail;
             await using (var ctx = db.Context())
             {
-                var domain = new DomainList { DomainName = "test.local" };
+                var domain = new DomainList { DomainName = "test.local", Client = NewClient() };
                 ctx.DomainLists.Add(domain);
                 await ctx.SaveChangesAsync();
                 var a = NewUser("asha@test.local", domain.DomainListId);
@@ -201,6 +207,8 @@ namespace GPTMailServer.Tests
                 Assert.Equal(1, (await repo.ListInboxAsync(asha, MailboxFolder.Spam, null, 1, 50)).Total);
             }
         }
+
+        internal static Client NewClient(string name = "Test client") => new() { Name = name };
 
         internal static MailUser NewUser(string email, long domainId) => new()
         {

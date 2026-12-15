@@ -50,10 +50,16 @@ namespace GPTMailServer.Services.Account
         public async Task<RegisterResult> RegisterAsync(RegisterViewModel model, CancellationToken ct = default)
         {
             var domain = model.Domain.Trim().ToLowerInvariant();
-            var domainId = await _accounts.FindActiveDomainIdAsync(domain, ct);
-            if (domainId == null)
+            var rules = await _accounts.GetSignUpRulesAsync(domain, ct);
+            if (rules == null || !rules.AllowSignUp)
             {
+                // A domain where sign-up is off looks the same as an unknown one, so client domains are not revealed.
                 return new RegisterResult(false, "Choose one of the listed domains.", null);
+            }
+
+            if (rules.MaxUsers is int max && await _accounts.CountMailboxesAsync(rules.DomainId, ct) >= max)
+            {
+                return new RegisterResult(false, "No more accounts can be created on this domain. Contact the administrator.", null);
             }
 
             var email = $"{model.UserName.Trim().ToLowerInvariant()}@{domain}";
@@ -91,7 +97,7 @@ namespace GPTMailServer.Services.Account
                 salt = PasswordHasher.ModernSaltMarker,
                 isactive = true,
                 isdelete = false,
-                domainlistid = domainId.Value
+                domainlistid = rules.DomainId
             };
 
             try

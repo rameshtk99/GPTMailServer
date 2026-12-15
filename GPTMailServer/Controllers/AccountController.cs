@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Security.Claims;
 using GPTMailServer.Models.ViewModel;
 using GPTMailServer.Services.Account;
-using GPTMailServer.Services.Mail;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -16,13 +15,13 @@ namespace GPTMailServer.Controllers
     public class AccountController : Controller
     {
         private readonly AccountService _accounts;
-        private readonly LocalDomainService _domains;
+        private readonly Data.Repositories.AccountRepository _accountRepo;
         private readonly ILogger<AccountController> _logger;
 
-        public AccountController(AccountService accounts, LocalDomainService domains, ILogger<AccountController> logger)
+        public AccountController(AccountService accounts, Data.Repositories.AccountRepository accountRepo, ILogger<AccountController> logger)
         {
             _accounts = accounts;
-            _domains = domains;
+            _accountRepo = accountRepo;
             _logger = logger;
         }
 
@@ -63,7 +62,7 @@ namespace GPTMailServer.Controllers
         [HttpGet]
         public async Task<IActionResult> Register(CancellationToken ct)
         {
-            var domains = (await _domains.GetDomainsAsync(ct)).OrderBy(d => d).ToList();
+            var domains = await _accountRepo.GetSignUpDomainsAsync(ct);
             return View(new RegisterViewModel { Domains = domains, Domain = domains.FirstOrDefault() ?? string.Empty });
         }
 
@@ -72,7 +71,7 @@ namespace GPTMailServer.Controllers
         [EnableRateLimiting(RateLimitPolicies.SignIn)]
         public async Task<IActionResult> Register(RegisterViewModel model, CancellationToken ct)
         {
-            model.Domains = (await _domains.GetDomainsAsync(ct)).OrderBy(d => d).ToList();
+            model.Domains = await _accountRepo.GetSignUpDomainsAsync(ct);
             if (!ModelState.IsValid)
             {
                 return View(model);
@@ -93,8 +92,7 @@ namespace GPTMailServer.Controllers
         [HttpGet]
         public async Task<IActionResult> GetDomain(CancellationToken ct)
         {
-            var domains = (await _domains.GetDomainsAsync(ct)).OrderBy(d => d).ToList();
-            return Json(domains);
+            return Json(await _accountRepo.GetSignUpDomainsAsync(ct));
         }
 
         [HttpPost]
@@ -105,8 +103,18 @@ namespace GPTMailServer.Controllers
             return RedirectToAction(nameof(Login));
         }
 
+        /// <summary>Shown when a signed-in user opens a page they may not use, such as Master Settings.</summary>
         [HttpGet]
-        public IActionResult AccessDenied() => RedirectToAction(nameof(Login));
+        public IActionResult AccessDenied()
+        {
+            if (User.Identity?.IsAuthenticated != true)
+            {
+                return RedirectToAction(nameof(Login));
+            }
+
+            Response.StatusCode = StatusCodes.Status403Forbidden;
+            return View();
+        }
 
         private async Task SignInCookieAsync(MailUser user, bool persistent)
         {

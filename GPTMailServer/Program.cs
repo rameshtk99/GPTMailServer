@@ -5,11 +5,14 @@ using GPTMailServer.Data.Repositories;
 using GPTMailServer.Infrastructure;
 using GPTMailServer.Options;
 using GPTMailServer.Services.Account;
+using GPTMailServer.Services.Admin;
 using GPTMailServer.Services.Delivery;
 using GPTMailServer.Services.Mail;
 using GPTMailServer.Services.Security;
 using GPTMailServer.Services.Smtp;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -55,6 +58,7 @@ namespace GPTMailServer
             services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.SectionName));
             services.Configure<MailApiOptions>(configuration.GetSection(MailApiOptions.SectionName));
             services.Configure<DeliveryOptions>(configuration.GetSection(DeliveryOptions.SectionName));
+            services.Configure<AdminOptions>(configuration.GetSection(AdminOptions.SectionName));
 
             var connectionString = configuration.GetConnectionString("DefaultConnection");
             if (string.IsNullOrWhiteSpace(connectionString))
@@ -87,10 +91,14 @@ namespace GPTMailServer
             services.AddScoped<AccountRepository>();
             services.AddScoped<MailboxRepository>();
             services.AddScoped<OutboundQueueRepository>();
+            services.AddScoped<MasterSettingsRepository>();
 
             // Mail services
             services.AddSingleton<AttachmentStore>();
+            services.AddSingleton<DkimKeyService>();
             services.AddSingleton<DkimSigningService>();
+            services.AddScoped<MasterSettingsService>();
+            services.AddScoped<DnsCheckService>();
             services.AddSingleton<ApiCredentialValidator>();
             services.AddScoped<LocalDomainService>();
             services.AddScoped<AccountService>();
@@ -122,6 +130,7 @@ namespace GPTMailServer
                     options.LoginPath = "/Account/Login";
                     options.LogoutPath = "/Account/Logout";
                     options.AccessDeniedPath = "/Account/AccessDenied";
+                    options.Events.OnValidatePrincipal = ActiveUserValidator.ValidateAsync;
                     options.Events.OnRedirectToLogin = context =>
                     {
                         // Background calls from the page get 401 instead of the login page's HTML.
@@ -135,7 +144,20 @@ namespace GPTMailServer
                         return Task.CompletedTask;
                     };
                 });
-            services.AddAuthorization();
+            services.AddAuthorization(options =>
+                options.AddPolicy(AdminPolicies.MasterAdmin, policy => policy.RequireAuthenticatedUser().AddRequirements(new MasterAdminRequirement())));
+            services.AddSingleton<IAuthorizationHandler, MasterAdminHandler>();
+
+            // Encrypts stored DKIM keys and the sign-in cookies. The key ring must survive restarts and be backed up.
+            var keysFolder = configuration[$"{DataProtectionSettings.SectionName}:KeysFolder"];
+            if (string.IsNullOrWhiteSpace(keysFolder))
+            {
+                keysFolder = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "keys");
+            }
+
+            services.AddDataProtection()
+                .SetApplicationName("GPTMailServer")
+                .PersistKeysToFileSystem(new DirectoryInfo(keysFolder));
 
             services.AddRateLimiter(options =>
             {

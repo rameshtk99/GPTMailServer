@@ -1,0 +1,19 @@
+@{
+    var tab = ViewData["Tab"] as MasterSettingsTab? ?? MasterSettingsTab.Clients;
+    var notice = TempData["MasterNotice"] as string;
+    var error = TempData["MasterError"] as string;
+}
+<h1 class="settings-title">Master Settings</h1>
+<nav class="settings-tabs" aria-label="Settings sections">
+    <a class="@(tab == MasterSettingsTab.Clients ? "active" : "")" asp-action="Clients" aria-current="@(tab == MasterSettingsTab.Clients ? "page" : null)">@Icons.Get("people", 18) Clients</a>
+    <a class="@(tab == MasterSettingsTab.Domains ? "active" : "")" asp-action="Domains" aria-current="@(tab == MasterSettingsTab.Domains ? "page" : null)">@Icons.Get("domain", 18) Domains</a>
+    <a class="@(tab == MasterSettingsTab.Activity ? "active" : "")" asp-action="Activity" aria-current="@(tab == MasterSettingsTab.Activity ? "page" : null)">@Icons.Get("history", 18) Activity</a>
+</nav>
+@if (!string.IsNullOrEmpty(notice))
+{
+    <div class="notice" role="status">@notice</div>
+}
+@if (!string.IsNullOrEmpty(error))
+{
+    <div class="notice error" role="alert">@error</div>
+}

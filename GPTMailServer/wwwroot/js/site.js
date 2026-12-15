@@ -573,7 +573,7 @@
             changed();
         });
 
-        document.querySelectorAll("[data-format]").forEach(function (button) {
+        box.querySelectorAll("button[data-format]").forEach(function (button) {
             button.addEventListener("mousedown", function (e) { e.preventDefault(); });
             button.addEventListener("click", function () {
                 const command = button.dataset.format;
@@ -622,11 +622,48 @@
         return { open: open };
     })();
 
+    // ---------- Master Settings: copy buttons and confirmations ----------
+
+    function initSettings() {
+        document.querySelectorAll("[data-copy]").forEach(function (button) {
+            button.addEventListener("click", async function () {
+                const target = document.getElementById(button.dataset.copy);
+                const text = target ? (target.value !== undefined && target.tagName === "INPUT" ? target.value : target.textContent.trim()) : "";
+                if (!text) return;
+                try {
+                    await navigator.clipboard.writeText(text);
+                    toast("Copied");
+                } catch (e) {
+                    const range = document.createRange();
+                    range.selectNodeContents(target);
+                    const selection = window.getSelection();
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                    toast("Press Ctrl+C to copy");
+                }
+            });
+        });
+        document.querySelectorAll("form[data-confirm]").forEach(function (form) {
+            form.addEventListener("submit", function (e) {
+                if (!confirm(form.dataset.confirm)) e.preventDefault();
+            });
+        });
+        document.querySelectorAll("details.row-menu").forEach(function (menu) {
+            menu.addEventListener("toggle", function () {
+                if (!menu.open) return;
+                document.querySelectorAll("details.row-menu[open]").forEach(function (other) {
+                    if (other !== menu) other.open = false;
+                });
+            });
+        });
+    }
+
     // ---------- start ----------
 
     document.addEventListener("DOMContentLoaded", function () {
         initChrome();
         formatDates();
+        initSettings();
         initList();
         initMessage();
         pollCounts();

@@ -58,9 +58,10 @@ namespace GPTMailServer.Tests
             Directory.CreateDirectory(_root);
 
             await using var ctx = _db.Context();
-            var main = new DomainList { DomainName = "test.local" };
-            var second = new DomainList { DomainName = "second.example" };
-            var off = new DomainList { DomainName = "off.example", IsActive = false };
+            var owner = DatabaseTests.NewClient();
+            var main = new DomainList { DomainName = "test.local", Client = owner };
+            var second = new DomainList { DomainName = "second.example", Client = DatabaseTests.NewClient("Second client") };
+            var off = new DomainList { DomainName = "off.example", IsActive = false, Client = owner };
             ctx.DomainLists.AddRange(main, second, off);
             await ctx.SaveChangesAsync();
             var b = DatabaseTests.NewUser("bikash@test.local", main.DomainListId);

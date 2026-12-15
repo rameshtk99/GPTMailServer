@@ -3,6 +3,9 @@ using static GPTMailServer.Models.MailDbModel;
 
 namespace GPTMailServer.Data.Repositories
 {
+    /// <summary>What the sign-up page and the inbound store need to know about a hosted domain.</summary>
+    public sealed record SignUpRules(long DomainId, bool AllowSignUp, int? MaxUsers, string? PostmasterAddress);
+
     public class AccountRepository
     {
         private readonly MailDbContext _db;
@@ -37,15 +40,47 @@ namespace GPTMailServer.Data.Repositories
         public Task<long?> FindActiveDomainIdAsync(string domain, CancellationToken ct = default)
         {
             var normalized = domain.Trim().TrimEnd('.').ToLowerInvariant();
-            return _db.DomainLists
-                .Where(d => d.DomainName == normalized && d.IsActive && !d.IsDelete)
+            return ActiveDomains()
+                .Where(d => d.DomainName == normalized)
                 .Select(d => (long?)d.DomainListId)
                 .FirstOrDefaultAsync(ct);
         }
 
+        /// <summary>Sign-up rules of an active domain, or null when the server does not host it.</summary>
+        public Task<SignUpRules?> GetSignUpRulesAsync(string domain, CancellationToken ct = default)
+        {
+            var normalized = domain.Trim().TrimEnd('.').ToLowerInvariant();
+            return ActiveDomains()
+                .Where(d => d.DomainName == normalized)
+                .Select(d => new SignUpRules(d.DomainListId, d.AllowSignUp, d.MaxUsers, d.PostmasterAddress))
+                .FirstOrDefaultAsync(ct);
+        }
+
+        /// <summary>Mailboxes a domain has now (switched-off ones count; deleted ones do not).</summary>
+        public Task<int> CountMailboxesAsync(long domainId, CancellationToken ct = default)
+        {
+            return _db.MailUsers.CountAsync(u => u.domainlistid == domainId && !u.isdelete, ct);
+        }
+
+        /// <summary>Domains offered on the public sign-up page.</summary>
+        public Task<List<string>> GetSignUpDomainsAsync(CancellationToken ct = default)
+        {
+            return ActiveDomains()
+                .Where(d => d.AllowSignUp)
+                .OrderBy(d => d.DomainName)
+                .Select(d => d.DomainName)
+                .ToListAsync(ct);
+        }
+
+        /// <summary>A domain is in use only while both the domain and its client are switched on.</summary>
+        private IQueryable<DomainList> ActiveDomains()
+        {
+            return _db.DomainLists.Where(d => d.IsActive && !d.IsDelete && d.Client!.IsActive);
+        }
+
         private IQueryable<MailUser> ActiveUsers()
         {
-            return _db.MailUsers.Where(u => u.isactive && !u.isdelete && u.Domain!.IsActive && !u.Domain.IsDelete);
+            return _db.MailUsers.Where(u => u.isactive && !u.isdelete && u.Domain!.IsActive && !u.Domain.IsDelete && u.Domain.Client!.IsActive);
         }
 
         public async Task<MailUser> AddAsync(MailUser user, CancellationToken ct = default)
@@ -64,8 +99,7 @@ namespace GPTMailServer.Data.Repositories
 
         public async Task<List<string>> GetActiveDomainsAsync(CancellationToken ct = default)
         {
-            return await _db.DomainLists
-                .Where(d => d.IsActive && !d.IsDelete)
+            return await ActiveDomains()
                 .OrderBy(d => d.DomainName)
                 .Select(d => d.DomainName)
                 .ToListAsync(ct);

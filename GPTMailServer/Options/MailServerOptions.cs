@@ -78,6 +78,38 @@ namespace GPTMailServer.Options
         public string? Password { get; set; }
     }
 
+    /// <summary>Who may open Master Settings ("Admin" section).</summary>
+    public class AdminOptions
+    {
+        public const string SectionName = "Admin";
+
+        /// <summary>
+        /// Mailbox addresses that are system admins, e.g. ["admin@example.com"]. Read on every request,
+        /// so adding or removing an address takes effect without a restart.
+        /// </summary>
+        public string[] Emails { get; set; } = Array.Empty<string>();
+
+        public bool IsAdmin(string? email)
+        {
+            if (string.IsNullOrWhiteSpace(email))
+            {
+                return false;
+            }
+
+            var normalized = email.Trim();
+            return Emails.Any(e => string.Equals(e?.Trim(), normalized, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    /// <summary>Where the keys that encrypt stored DKIM keys and sign-in cookies are kept ("DataProtection" section).</summary>
+    public class DataProtectionSettings
+    {
+        public const string SectionName = "DataProtection";
+
+        /// <summary>Folder for the key ring. Empty means App_Data/keys under the app. Back it up: without it stored DKIM keys cannot be read.</summary>
+        public string? KeysFolder { get; set; }
+    }
+
     /// <summary>Outgoing delivery queue settings ("Delivery" section).</summary>
     public class DeliveryOptions
     {

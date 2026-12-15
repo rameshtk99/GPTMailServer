@@ -22,6 +22,189 @@ namespace GPTMailServer.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("GPTMailServer.Models.MailDbModel+AuditLog", b =>
+                {
+                    b.Property<long>("AuditLogId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("auditlogid");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("AuditLogId"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("action");
+
+                    b.Property<string>("ActorEmail")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("actoremail");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("createdat")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Details")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("details");
+
+                    b.Property<string>("Entity")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("entity");
+
+                    b.Property<string>("EntityKey")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("entitykey");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("ipaddress");
+
+                    b.HasKey("AuditLogId")
+                        .HasName("pk_auditlog");
+
+                    b.HasIndex("CreatedAt")
+                        .IsDescending()
+                        .HasDatabaseName("ix_auditlog_createdat");
+
+                    b.ToTable("auditlog", (string)null);
+                });
+
+            modelBuilder.Entity("GPTMailServer.Models.MailDbModel+Client", b =>
+                {
+                    b.Property<long>("ClientId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("clientid");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("ClientId"));
+
+                    b.Property<string>("Address")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("address");
+
+                    b.Property<string>("ContactPerson")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("contactperson");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("createdat")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("email");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("isactive");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("phone");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updatedat")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("ClientId")
+                        .HasName("pk_client");
+
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_client_name");
+
+                    b.ToTable("client", (string)null);
+                });
+
+            modelBuilder.Entity("GPTMailServer.Models.MailDbModel+ClientApiKey", b =>
+                {
+                    b.Property<long>("ClientApiKeyId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("clientapikeyid");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("ClientApiKeyId"));
+
+                    b.Property<long>("ClientId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("clientid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("createdat")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<bool>("IsRevoked")
+                        .HasColumnType("boolean")
+                        .HasColumnName("isrevoked");
+
+                    b.Property<string>("KeyHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("keyhash")
+                        .IsFixedLength();
+
+                    b.Property<string>("KeyPrefix")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("keyprefix");
+
+                    b.Property<DateTime?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lastusedat");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.HasKey("ClientApiKeyId")
+                        .HasName("pk_clientapikey");
+
+                    b.HasIndex("ClientId")
+                        .HasDatabaseName("ix_clientapikey_clientid");
+
+                    b.HasIndex("KeyHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_clientapikey_keyhash");
+
+                    b.ToTable("clientapikey", (string)null);
+                });
+
             modelBuilder.Entity("GPTMailServer.Models.MailDbModel+DomainList", b =>
                 {
                     b.Property<long>("DomainListId")
@@ -31,11 +214,40 @@ namespace GPTMailServer.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("DomainListId"));
 
+                    b.Property<bool>("AllowSignUp")
+                        .HasColumnType("boolean")
+                        .HasColumnName("allowsignup");
+
+                    b.Property<long>("ClientId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("clientid");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("createdat")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<DateTime?>("DkimCreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("dkimcreatedat");
+
+                    b.Property<string>("DkimPrivateKeyProtected")
+                        .HasColumnType("text")
+                        .HasColumnName("dkimprivatekeyprotected");
+
+                    b.Property<string>("DkimPublicKey")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("dkimpublickey");
+
+                    b.Property<string>("DkimSelector")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(63)
+                        .HasColumnType("character varying(63)")
+                        .HasDefaultValue("default")
+                        .HasColumnName("dkimselector");
 
                     b.Property<string>("DomainName")
                         .IsRequired()
@@ -51,8 +263,31 @@ namespace GPTMailServer.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("isdelete");
 
+                    b.Property<int?>("MaxUsers")
+                        .HasColumnType("integer")
+                        .HasColumnName("maxusers");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("PostmasterAddress")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("postmasteraddress");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updatedat")
+                        .HasDefaultValueSql("now()");
+
                     b.HasKey("DomainListId")
                         .HasName("pk_domainlist");
+
+                    b.HasIndex("ClientId")
+                        .HasDatabaseName("ix_domainlist_clientid");
 
                     b.HasIndex("DomainName")
                         .IsUnique()
@@ -61,6 +296,8 @@ namespace GPTMailServer.Data.Migrations
                     b.ToTable("domainlist", null, t =>
                         {
                             t.HasCheckConstraint("ck_domainlist_lowercase", "domainname = lower(domainname)");
+
+                            t.HasCheckConstraint("ck_domainlist_maxusers", "maxusers IS NULL OR maxusers > 0");
                         });
                 });
 
@@ -453,7 +690,7 @@ namespace GPTMailServer.Data.Migrations
                         .HasColumnName("createdat")
                         .HasDefaultValueSql("now()");
 
-                    b.Property<DateOnly>("dateofbirth")
+                    b.Property<DateOnly?>("dateofbirth")
                         .HasColumnType("date")
                         .HasColumnName("dateofbirth");
 
@@ -486,7 +723,6 @@ namespace GPTMailServer.Data.Migrations
                         .HasColumnName("isdelete");
 
                     b.Property<string>("mobileno")
-                        .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("mobileno");
@@ -845,6 +1081,30 @@ namespace GPTMailServer.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("GPTMailServer.Models.MailDbModel+ClientApiKey", b =>
+                {
+                    b.HasOne("GPTMailServer.Models.MailDbModel+Client", "Client")
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_clientapikey_client_clientid");
+
+                    b.Navigation("Client");
+                });
+
+            modelBuilder.Entity("GPTMailServer.Models.MailDbModel+DomainList", b =>
+                {
+                    b.HasOne("GPTMailServer.Models.MailDbModel+Client", "Client")
+                        .WithMany("Domains")
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_domainlist_client_clientid");
+
+                    b.Navigation("Client");
+                });
+
             modelBuilder.Entity("GPTMailServer.Models.MailDbModel+DraftBoxAttachment", b =>
                 {
                     b.HasOne("GPTMailServer.Models.MailDbModel+DraftsBox", null)
@@ -956,6 +1216,11 @@ namespace GPTMailServer.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_sentboxrecipients_sentbox_sentboxid");
+                });
+
+            modelBuilder.Entity("GPTMailServer.Models.MailDbModel+Client", b =>
+                {
+                    b.Navigation("Domains");
                 });
 
             modelBuilder.Entity("GPTMailServer.Models.MailDbModel+DraftsBox", b =>
