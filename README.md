@@ -7,7 +7,8 @@ A self-hosted web mail system with its own built-in mail server. People sign up,
 - **Web mail** (`/`): Inbox, Starred, Sent, Drafts, Spam and Trash; search; select and act on many messages; star; read/unread; reply, reply all and forward; a floating compose window with formatting, attachments and auto-saved drafts.
 - **Receiving**: a built-in SMTP server (RFC 5321) listens on port 25, accepts mail only for its own domains and existing users (it is not an open relay), checks the sender's SPF record, and stores each message (raw `.eml` plus attachments) on disk with its details in PostgreSQL. Mail that fails SPF goes to Spam (or is refused, see `SpfPolicy`).
 - **Sending**: messages are DKIM-signed, mail between local users is delivered at once, and mail to other domains goes straight to the recipient's MX server (STARTTLS when offered) through a queue with retries for up to a day. If delivery fails for good, a "Delivery Status Notification (Failure)" lands in the sender's inbox.
-- **HTTP API** (`/api/mail/...`) for other systems to send mail, protected by Basic credentials from configuration.
+- **HTTP API** (`/api/mail/...`) for other systems to send mail, with a per-client API key (only for that client's own domains) or the server-wide Basic credentials from configuration.
+- **Master Settings** (`/MasterSettings`, admins only): clients, their domains, DKIM keys, DNS checks, mailboxes, API keys and an activity log, in a Gmail-style settings screen. Changes apply without a restart.
 
 ## Requirements
 
@@ -23,6 +24,7 @@ Secrets never go in `appsettings.json`. Use user secrets in development and envi
 dotnet user-secrets --project GPTMailServer set "ConnectionStrings:DefaultConnection" "Host=localhost;Database=gptmail;Username=gptmail;Password=..."
 dotnet user-secrets --project GPTMailServer set "MailApi:Username" "..."
 dotnet user-secrets --project GPTMailServer set "MailApi:Password" "..."
+dotnet user-secrets --project GPTMailServer set "Admin:Emails:0" "admin@example.com"
 ```
 
 Environment variable form: `ConnectionStrings__DefaultConnection`, `MailApi__Username`, `MailApi__Password`, `SMTP__PrivateKeyLocation`, and so on.
@@ -34,9 +36,11 @@ Main settings (`appsettings.json`):
 | `SMTP:Domain` | The main mail domain, for example `example.com`. |
 | `SMTP:AdditionalDomains` | Other domains hosted on the same server, for example `[ "company-a.com", "company-b.com" ]`. See Multiple domains. |
 | `SMTP:HostName` | Public DNS name of this server, used in the SMTP greeting. It should match the PTR record of the public IP. |
-| `SMTP:DefaultSenderId` | Mailbox that receives mail for `postmaster@` and `abuse@`. |
-| `SMTP:PrivateKeyLocation`, `SMTP:Selector` | DKIM private key (PEM) for the main domain, and the selector. Keep keys outside the repository. |
-| `SMTP:DkimKeys` | DKIM key file per additional domain, for example `{ "company-a.com": "/etc/gptmail/dkim/company-a.com.pem" }`. |
+| `SMTP:DefaultSenderId` | Mailbox that receives `postmaster@` and `abuse@` mail for a domain that has no postmaster mailbox of its own in Master Settings. |
+| `SMTP:PrivateKeyLocation`, `SMTP:Selector` | DKIM key file (PEM) for the main domain, and the default selector. Only used for a domain that has no key saved in Master Settings. Keep key files outside the repository. |
+| `SMTP:DkimKeys` | DKIM key file per configured domain, for example `{ "company-a.com": "/etc/gptmail/dkim/company-a.com.pem" }`. Same fallback rule as above. |
+| `Admin:Emails` | Mailboxes that may open Master Settings, for example `[ "admin@example.com" ]`. Empty means nobody. Changes apply at once, without a restart. |
+| `DataProtection:KeysFolder` | Folder for the keys that encrypt DKIM private keys in the database (default `App_Data/keys`). Back it up together with the database. |
 | `SMTP:InboundPort`, `SMTP:ListenAddress` | Where the built-in server listens (25 in production). |
 | `SMTP:CertificatePath`, `SMTP:CertificatePassword` | Optional PFX certificate to offer STARTTLS to senders. |
 | `SMTP:SpfPolicy` | `Off`, `Tag` (failing mail goes to Spam) or `Reject`. |
@@ -61,15 +65,22 @@ dotnet ef migrations add <Name> --output-dir Data/Migrations
 
 The next start applies it. To undo the latest migration on a database, run `dotnet ef database update <PreviousMigrationName>`.
 
-## Multiple domains (shared hosting)
+## Master Settings (clients and domains)
 
-One server can host mail for many domains. Each user belongs to exactly one domain.
+One server hosts mail for many clients, each with its own domains. Everything is managed from **Master Settings** in the web app, which only the mailboxes listed in `Admin:Emails` can see; anyone else gets 403 there. Each change is written to the activity log with who made it and from which IP.
 
-1. Add the domain to `SMTP:AdditionalDomains` (or insert it into the `domainlist` table) and restart.
-2. Publish its DNS records (MX, SPF, DKIM, DMARC, below). The MX of every domain points at the same `SMTP:HostName`.
-3. Create a DKIM key for it and add the file path under `SMTP:DkimKeys`. Without a key, mail from that domain goes out unsigned and is more likely to land in spam.
+- **Clients**: name, contact person, phone, email, address and notes. Turning a client off stops all its domains (no mail in, no sign-in) and its API keys.
+- **Domains**: each domain belongs to one client. Per domain you set the DKIM selector, whether people may sign up themselves (off by default, so the admin creates mailboxes), the most mailboxes allowed, the mailbox that receives its `postmaster@` and `abuse@` mail, and notes. A domain can be switched off and on. Changes apply at once, without a restart.
+- **DKIM**: adding a domain creates a 2048-bit key for it. The private key is kept in the database, encrypted with ASP.NET Core Data Protection (`DataProtection:KeysFolder`). *Create new key* replaces it, and an existing PEM key can be imported. The page shows the DNS record to publish.
+- **DNS**: the domain page lists the MX, SPF, DKIM and DMARC records to publish, ready to copy, and *Check DNS* looks them up live and shows each as OK, warning or missing.
+- **Mailboxes**: create mailboxes per domain (the domain's limit applies), reset passwords, and switch mailboxes off and on.
+- **API keys**: create keys per client for the systems that send mail through the API. A key is shown once when it is made; only its hash is stored. A key can only send from its own client's active domains, and can be revoked at any time.
 
-People can then sign up as `name@thatdomain`, and mail between domains on the same server is delivered at once. To switch a domain off, set `isactive = false` on its `domainlist` row: the server then refuses mail for it and its users can no longer sign in. There is no admin screen for domains yet.
+The sign-up page lists only active domains that allow sign-up.
+
+**Upgrading from the config-only setup**: on first start, domains already in the database and those in `SMTP:Domain` and `SMTP:AdditionalDomains` are put under a client named "Default client", with sign-up left on and their DKIM key files still used, so nothing changes for existing users. Rename that client and move keys into the database from Master Settings when convenient.
+
+To add a client: open Master Settings, add the client, add its domain, publish the DNS records shown (the MX of every domain points at the same `SMTP:HostName`), press *Check DNS*, then create its mailboxes and, if it has a system that sends mail, an API key.
 
 ## DNS records
 
@@ -84,7 +95,22 @@ For each domain, here `example.com`, served by `mail.example.com` at `203.0.113.
 | `TXT _dmarc.example.com` | `v=DMARC1; p=quarantine; rua=mailto:postmaster@example.com` |
 | PTR for `203.0.113.10` | `mail.example.com` (ask the hosting provider) |
 
-Create a DKIM key pair per domain with `openssl genrsa -out example.com.pem 2048` and `openssl rsa -in example.com.pem -pubout`, and put the public key (without the header lines) in that domain's DKIM record. There is only one PTR record, for `SMTP:HostName`, whatever the number of domains.
+Master Settings shows these records for each domain, with its own DKIM public key, and checks them live. For a domain kept in configuration only, create a key pair with `openssl genrsa -out example.com.pem 2048` and `openssl rsa -in example.com.pem -pubout`, and put the public key (without the header lines) in its DKIM record. There is only one PTR record, for `SMTP:HostName`, whatever the number of domains.
+
+## Mail API
+
+`POST /api/mail/sendmail`, `sendSingleMail` and `sendDynamicMail` (JSON, or multipart/form-data with attachments) send mail. Authenticate in one of two ways:
+
+- **Client API key** (from Master Settings): send it as `X-Api-Key: gpm_...` or `Authorization: Bearer gpm_...`. `Sender` is required and must be an address on one of that client's active domains; anything else gets 403. A revoked key, or a key of a client that is switched off, gets 401.
+- **Server-wide Basic credentials** (`MailApi:Username` / `MailApi:Password`): may send from any of the server's domains; when `Sender` is empty, `SMTP:DefaultSenderId` is used.
+
+```bash
+curl -X POST https://mail.example.com/api/mail/sendSingleMail \
+  -H "X-Api-Key: gpm_..." -H "Content-Type: application/json" \
+  -d '{"Sender":"billing@abc.com.np","Recipient":"customer@example.org","Subject":"Invoice","Body":"..."}'
+```
+
+Calls are limited to 120 a minute per IP address.
 
 ## Running
 

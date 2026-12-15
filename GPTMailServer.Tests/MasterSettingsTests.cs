@@ -336,6 +336,62 @@ namespace GPTMailServer.Tests
         }
 
         [PostgresFact]
+        public async Task MailApiRefusesAClientKeyOutsideItsOwnDomains()
+        {
+            var ids = await TwoClientsAsync();
+            var created = await Settings(s => s.CreateApiKeyAsync(ids.Abc, "Billing system", Admin));
+            Assert.True(created.Success);
+            var key = created.Secret!;
+
+            // Refusals happen before any mail is built, so the send pipeline is not needed here.
+            async Task<int?> CallAsync(string? sender, string? apiKey, string? authorization = null)
+            {
+                await using var scope = _services.CreateAsyncScope();
+                var sp = scope.ServiceProvider;
+                var controller = new GPTMailServer.Controllers.SMTPController(
+                    new GPTMailServer.Services.Security.ApiCredentialValidator(new StaticOptionsMonitor<MailApiOptions>(new MailApiOptions { Username = "api", Password = "server-secret" })),
+                    null!, null!,
+                    sp.GetRequiredService<AccountRepository>(),
+                    sp.GetRequiredService<MasterSettingsRepository>(),
+                    sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<SmtpOptions>>(),
+                    NullLogger<GPTMailServer.Controllers.SMTPController>.Instance);
+                var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+                if (apiKey != null)
+                {
+                    http.Request.Headers["X-Api-Key"] = apiKey;
+                }
+
+                if (authorization != null)
+                {
+                    http.Request.Headers.Authorization = authorization;
+                }
+
+                controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = http };
+                var result = await controller.SendSingleMailAsync(new GPTMailServer.Models.SingleMailRequest
+                {
+                    Sender = sender, Recipient = "sita@bbc.com.np", Subject = "Hello", Body = "Hi"
+                }, CancellationToken.None);
+                return (result as Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult)?.StatusCode;
+            }
+
+            Assert.Equal(401, await CallAsync("info@abc.com.np", null));                     // no credentials
+            Assert.Equal(401, await CallAsync("info@abc.com.np", "gpm_unknown"));            // unknown key
+            Assert.Equal(401, await CallAsync("info@abc.com.np", null, "Basic " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("api:" + key))));
+            Assert.Equal(403, await CallAsync("info@bbc.com.np", key));                      // other client's domain
+            Assert.Equal(403, await CallAsync("Info@BBC.com.np", key));                      // case does not get round it
+            Assert.Equal(403, await CallAsync("info@gmail.com", key));                       // a domain nobody hosts
+            Assert.Equal(403, await CallAsync("info@bbc.com.np", null, "Bearer " + key));    // Bearer form, same rule
+            Assert.Equal(400, await CallAsync(null, key));                                   // a key has no default sender
+
+            Assert.True((await Settings(s => s.SetDomainActiveAsync(ids.AbcDomain, false, Admin))).Success);
+            Assert.Equal(403, await CallAsync("info@abc.com.np", key));                      // own domain, switched off
+            Assert.True((await Settings(s => s.SetDomainActiveAsync(ids.AbcDomain, true, Admin))).Success);
+
+            Assert.True((await Settings(s => s.SetClientActiveAsync(ids.Abc, false, Admin))).Success);
+            Assert.Equal(401, await CallAsync("info@abc.com.np", key));                      // client switched off
+        }
+
+        [PostgresFact]
         public async Task TurningAClientOffStopsItsDomainsAndUsers()
         {
             var ids = await TwoClientsAsync();
