@@ -12,7 +12,7 @@ A self-hosted web mail system with its own built-in mail server. People sign up,
 
 ## Requirements
 
-- .NET 11 SDK
+- .NET 10 SDK
 - PostgreSQL 13 or newer
 - A server with a public IP where inbound and outbound TCP port 25 is open
 
@@ -130,7 +130,7 @@ Before going live, check that the hosting provider allows outbound port 25 (many
 
 ### Windows Server
 
-1. Install the .NET 11 Hosting Bundle (ASP.NET Core Runtime) and PostgreSQL.
+1. Install the .NET 10 Hosting Bundle (ASP.NET Core Runtime) and PostgreSQL.
 2. Free port 25: stop and disable the IIS SMTP service (`SMTPSVC`) and anything else listening there (`netstat -ano | findstr :25`).
 3. Open the firewall:
    ```powershell
@@ -149,7 +149,7 @@ Before going live, check that the hosting provider allows outbound port 25 (many
 
 ### Linux (Ubuntu or Debian)
 
-1. Install the ASP.NET Core 11 runtime (`aspnetcore-runtime-11.0`) and PostgreSQL, and create the database role.
+1. Install the ASP.NET Core 10 runtime (`aspnetcore-runtime-10.0`) and PostgreSQL, and create the database role.
 2. Create a user and folders, and publish into `/opt/gptmailserver`:
    ```bash
    sudo useradd --system --home /opt/gptmailserver gptmail

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <MailTargetFramework Condition="'$(MailTargetFramework)' == ''">net11.0</MailTargetFramework>
+    <MailTargetFramework Condition="'$(MailTargetFramework)' == ''">net10.0</MailTargetFramework>
     <TargetFramework>$(MailTargetFramework)</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

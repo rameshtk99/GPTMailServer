@@ -1,9 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <!-- The app targets .NET 11. MailTargetFramework can be overridden (e.g. net10.0)
-         only to compile-check on a machine that has no .NET 11 SDK yet. -->
-    <MailTargetFramework Condition="'$(MailTargetFramework)' == ''">net11.0</MailTargetFramework>
+    <!-- The app targets .NET 10 (LTS). -->
+    <MailTargetFramework Condition="'$(MailTargetFramework)' == ''">net10.0</MailTargetFramework>
     <TargetFramework>$(MailTargetFramework)</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -16,17 +15,6 @@
     <PackageReference Include="libphonenumber-csharp" Version="9.0.45" />
     <PackageReference Include="MailKit" Version="5.1.0" />
     <PackageReference Include="MimeKit" Version="5.1.0" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
-    <PackageReference Include="Npgsql" Version="11.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="11.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="11.0.0" />
-    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
