@@ -171,6 +171,9 @@ namespace GPTMailServer.Services.Mail
 
         private const int MaxLength = 150;
 
+        /// <summary>Leaves room under the 255-byte limit for the " (n)" or "_guid" suffix added to duplicate names.</summary>
+        private const int MaxBytes = 200;
+
         /// <summary>Turns any attachment name into a plain file name that is safe on Windows and Linux.</summary>
         public static string Sanitize(string? fileName)
         {
@@ -212,12 +215,26 @@ namespace GPTMailServer.Services.Mail
                 ext = ext[..20];
             }
 
-            var maxStem = MaxLength - ext.Length;
-            if (stem.Length > maxStem)
+            // File systems limit a name to 255 bytes, and a Devanagari letter takes three, so trim by bytes as well as
+            // characters. Whole text elements are kept so a letter and its vowel sign are never split.
+            var maxStemBytes = MaxBytes - Encoding.UTF8.GetByteCount(ext);
+            var elements = System.Globalization.StringInfo.GetTextElementEnumerator(stem);
+            var kept = new StringBuilder();
+            var bytes = 0;
+            while (elements.MoveNext())
             {
-                stem = stem[..maxStem];
+                var element = elements.GetTextElement();
+                var size = Encoding.UTF8.GetByteCount(element);
+                if (kept.Length + element.Length > MaxLength - ext.Length || bytes + size > maxStemBytes)
+                {
+                    break;
+                }
+
+                kept.Append(element);
+                bytes += size;
             }
 
+            stem = kept.ToString().TrimEnd('.', ' ');
             return string.IsNullOrEmpty(stem) ? "attachment" + ext : stem + ext;
         }
     }

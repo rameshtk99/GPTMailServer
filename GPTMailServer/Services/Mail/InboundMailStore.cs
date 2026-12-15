@@ -17,6 +17,12 @@ namespace GPTMailServer.Services.Mail
     {
         private static readonly string[] RoleMailboxes = { "postmaster", "abuse" };
 
+        static InboundMailStore()
+        {
+            // Needed before parsing so headers and bodies in legacy charsets (windows-1252, Shift_JIS, ...) decode correctly.
+            System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+        }
+
         private readonly MailDbContext _db;
         private readonly AccountRepository _accounts;
         private readonly LocalDomainService _domains;

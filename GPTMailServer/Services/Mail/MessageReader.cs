@@ -1,3 +1,4 @@
+using System.Text;
 using GPTMailServer.Text;
 using MimeKit;
 
@@ -48,11 +49,21 @@ namespace GPTMailServer.Services.Mail
             "Return-Path", "Received-SPF", "Authentication-Results", "DKIM-Signature", "List-Unsubscribe"
         };
 
+        static MessageReader()
+        {
+            // Older mailers still send windows-1252, Shift_JIS, GB2312 and the like; .NET only decodes them once registered.
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        }
+
         public static ReadMessage Read(MimeMessage message, string fallbackSender, string localDomain)
         {
             var from = message.From.Mailboxes.FirstOrDefault() ?? message.Sender;
-            var html = message.HtmlBody;
-            var text = message.TextBody;
+
+            // Body parts are the text/plain and text/html parts that are not attachments. Apple Mail and others split
+            // the text around inline pictures, so every such part is kept, in order, instead of only the first one.
+            var bodyParts = message.BodyParts.OfType<TextPart>().Where(p => !p.IsAttachment && (p.IsPlain || p.IsHtml)).ToList();
+            var text = JoinParts(bodyParts.Where(p => p.IsPlain), "\n");
+            var html = JoinParts(bodyParts.Where(p => p.IsHtml), "\n");
             if (string.IsNullOrWhiteSpace(text) && !string.IsNullOrWhiteSpace(html))
             {
                 text = HtmlText.ToPlainText(html);
@@ -70,23 +81,17 @@ namespace GPTMailServer.Services.Mail
                 var value = message.Headers[name];
                 if (!string.IsNullOrEmpty(value))
                 {
-                    headers[name] = value.Length > 2000 ? value[..2000] : value;
+                    headers[name] = Limit(Clean(value), 2000);
                 }
             }
 
+            // Everything else is an attachment, whether or not the sender marked it as one: old mailers often send
+            // files with only Content-Type name=..., and calendar invites come as a bare text/calendar part.
             var attachments = new List<ReadAttachment>();
-            var textPart = message.BodyParts.OfType<TextPart>().FirstOrDefault(p => !p.IsAttachment && p.IsPlain);
-            var htmlPart = message.BodyParts.OfType<TextPart>().FirstOrDefault(p => !p.IsAttachment && p.IsHtml);
             var index = 0;
             foreach (var entity in message.BodyParts)
             {
-                if (ReferenceEquals(entity, textPart) || ReferenceEquals(entity, htmlPart))
-                {
-                    continue;
-                }
-
-                var isInline = !entity.IsAttachment && !string.IsNullOrEmpty(entity.ContentId);
-                if (!entity.IsAttachment && !isInline)
+                if (entity is TextPart textPart && bodyParts.Contains(textPart))
                 {
                     continue;
                 }
@@ -106,30 +111,39 @@ namespace GPTMailServer.Services.Mail
                     continue;
                 }
 
+                var isInline = !entity.IsAttachment && !string.IsNullOrEmpty(entity.ContentId);
                 attachments.Add(new ReadAttachment
                 {
-                    FileName = FileNameSanitizer.Sanitize(fileName),
+                    FileName = FileNameSanitizer.Sanitize(Clean(fileName)),
                     ContentType = entity.ContentType.MimeType,
                     IsInline = isInline,
-                    ContentId = entity.ContentId,
+                    ContentId = string.IsNullOrEmpty(entity.ContentId) ? null : Clean(entity.ContentId),
                     Entity = entity
                 });
             }
 
             return new ReadMessage
             {
-                FromName = string.IsNullOrWhiteSpace(from?.Name) ? null : Limit(from!.Name, 255),
-                FromAddress = Limit(from?.Address ?? fallbackSender, 255),
-                Subject = Limit(message.Subject ?? string.Empty, 500),
-                TextBody = text ?? string.Empty,
-                HtmlBody = string.IsNullOrWhiteSpace(html) ? null : html,
-                MessageId = Limit(messageId, 998),
-                InReplyTo = string.IsNullOrWhiteSpace(message.InReplyTo) ? null : Limit(message.InReplyTo, 998),
-                ThreadId = Limit(references ?? message.InReplyTo ?? messageId, 998),
+                FromName = string.IsNullOrWhiteSpace(from?.Name) ? null : Limit(Clean(from!.Name), 255),
+                FromAddress = Limit(Clean(from?.Address is { Length: > 0 } address ? address : fallbackSender), 255),
+                Subject = Limit(Clean(message.Subject ?? string.Empty), 500),
+                TextBody = Clean(text),
+                HtmlBody = string.IsNullOrWhiteSpace(html) ? null : Clean(html),
+                MessageId = Limit(Clean(messageId), 998),
+                InReplyTo = string.IsNullOrWhiteSpace(message.InReplyTo) ? null : Limit(Clean(message.InReplyTo), 998),
+                ThreadId = Limit(Clean(references ?? message.InReplyTo ?? messageId), 998),
                 Headers = headers,
                 Attachments = attachments
             };
         }
+
+        private static string JoinParts(IEnumerable<TextPart> parts, string separator)
+        {
+            return string.Join(separator, parts.Select(p => p.Text).Where(t => !string.IsNullOrEmpty(t)));
+        }
+
+        /// <summary>PostgreSQL text cannot hold the NUL character, which some broken senders put in mail.</summary>
+        private static string Clean(string? value) => string.IsNullOrEmpty(value) ? string.Empty : value.Replace("\0", string.Empty);
 
         private static string Limit(string value, int max) => value.Length <= max ? value : value[..max];
 
