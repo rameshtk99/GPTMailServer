@@ -1,0 +1,9 @@
+@{
+    ViewData["Title"] = "No access";
+    Layout = "_AuthLayout";
+}
+<h1>You don't have access to this page</h1>
+<p class="auth-sub">Only system administrators can open Master Settings. Ask your administrator if you need it.</p>
+<div class="auth-actions">
+    <a class="btn btn-primary" asp-controller="Home" asp-action="Index">Back to Inbox</a>
+</div>

@@ -1,0 +1,151 @@
+@model MailListViewModel
+@{
+    ViewData["Folder"] = Model.Folder;
+    ViewData["Title"] = Model.Folder switch
+    {
+        MailboxFolder.Inbox => "Inbox",
+        MailboxFolder.Starred => "Starred",
+        MailboxFolder.Sent => "Sent Mail",
+        MailboxFolder.Drafts => "Drafts",
+        MailboxFolder.Spam => "Spam",
+        _ => "Trash"
+    };
+    var action = Model.Folder switch
+    {
+        MailboxFolder.Starred => "Starred",
+        MailboxFolder.Sent => "Sent",
+        MailboxFolder.Drafts => "Drafts",
+        MailboxFolder.Spam => "Spam",
+        MailboxFolder.Trash => "Trash",
+        _ => "Index"
+    };
+
+    // Toolbar buttons shown once at least one row is ticked, per folder (action, label, icon).
+    var actions = Model.Folder switch
+    {
+        MailboxFolder.Inbox => new[] { ("spam", "Report spam", "report"), ("trash", "Delete", "delete"), ("read", "Mark as read", "drafts"), ("unread", "Mark as unread", "mail") },
+        MailboxFolder.Starred => new[] { ("unstar", "Remove star", "star_border"), ("trash", "Delete", "delete") },
+        MailboxFolder.Sent => new[] { ("delete", "Delete forever", "delete") },
+        MailboxFolder.Drafts => new[] { ("delete", "Discard drafts", "delete") },
+        MailboxFolder.Spam => new[] { ("notspam", "Not spam", "inbox"), ("delete", "Delete forever", "delete") },
+        _ => new[] { ("restore", "Move to Inbox", "restore"), ("delete", "Delete forever", "delete") }
+    };
+
+    string Href(MailListItem item) => item.Kind switch
+    {
+        MailKind.Sent => Url.Action("SentEmailDetail", "Home", new { id = item.Id })!,
+        MailKind.Inbox => Url.Action("EmailDetail", "Home", new { id = item.Id })!,
+        _ => "#"
+    };
+
+    var today = DateTime.UtcNow.Date;
+}
+
+<section class="mailbox" data-folder="@Model.Folder">
+    <div class="toolbar">
+        <label class="check" title="Select">
+            <input type="checkbox" id="select-all" aria-label="Select all" />
+        </label>
+        <a class="icon-btn" asp-action="@action" asp-route-q="@Model.Search" title="Refresh" aria-label="Refresh">@Icons.Get("refresh")</a>
+        <div class="bulk-actions" id="bulk-actions" hidden>
+            @foreach (var (name, label, icon) in actions)
+            {
+                <button type="button" class="icon-btn" data-bulk="@name" title="@label" aria-label="@label">@Icons.Get(icon)</button>
+            }
+        </div>
+        <div class="toolbar-spacer"></div>
+        @if (Model.Total > 0)
+        {
+            <span class="page-info">@Model.FirstIndex–@Model.LastIndex of @Model.Total</span>
+            <a class="icon-btn @(Model.HasPrevious ? null : "disabled")" aria-disabled="@(!Model.HasPrevious)" title="Newer"
+               asp-action="@action" asp-route-q="@Model.Search" asp-route-page="@(Model.Page - 1)">@Icons.Get("chevron_left")</a>
+            <a class="icon-btn @(Model.HasNext ? null : "disabled")" aria-disabled="@(!Model.HasNext)" title="Older"
+               asp-action="@action" asp-route-q="@Model.Search" asp-route-page="@(Model.Page + 1)">@Icons.Get("chevron_right")</a>
+        }
+    </div>
+
+    @if (Model.Folder == MailboxFolder.Trash && Model.Total > 0)
+    {
+        <div class="banner">Messages in Trash stay here until you delete them. <button type="button" class="link-btn" data-bulk="emptytrash">Empty Trash now</button></div>
+    }
+    @if (Model.Folder == MailboxFolder.Spam && Model.Total > 0)
+    {
+        <div class="banner">Messages that failed sender checks or that you reported land here.</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(Model.Search))
+    {
+        <div class="banner">Results for “@Model.Search” <a asp-action="@action">Clear search</a></div>
+    }
+
+    @if (Model.Items.Count == 0)
+    {
+        <div class="empty">
+            @if (!string.IsNullOrWhiteSpace(Model.Search))
+            {
+                <p>No messages matched your search.</p>
+            }
+            else
+            {
+                <p>@(Model.Folder switch
+                {
+                    MailboxFolder.Inbox => "Your inbox is empty.",
+                    MailboxFolder.Starred => "No starred messages. Stars let you give messages a special status to make them easier to find.",
+                    MailboxFolder.Sent => "No sent messages! Send one now!",
+                    MailboxFolder.Drafts => "You don't have any saved drafts.",
+                    MailboxFolder.Spam => "Hooray, no spam here!",
+                    _ => "No conversations in Trash."
+                })</p>
+            }
+        </div>
+    }
+    else
+    {
+        <ul class="mail-list" id="mail-list">
+            @foreach (var item in Model.Items)
+            {
+                var date = DateTime.SpecifyKind(item.Date, DateTimeKind.Utc);
+                var isDraft = item.Kind == MailKind.Draft;
+                <li class="mail-row @(item.IsRead ? "read" : "unread")" data-id="@item.Id" data-kind="@item.Kind"
+                    data-href="@Href(item)" data-draft="@(isDraft ? item.Id.ToString() : null)">
+                    <label class="check" title="Select">
+                        <input type="checkbox" class="row-check" aria-label="Select message" />
+                    </label>
+                    @if (!isDraft)
+                    {
+                        <button type="button" class="star @(item.IsStarred ? "on" : null)" data-star="@(item.IsStarred ? "true" : "false")"
+                                title="@(item.IsStarred ? "Starred" : "Not starred")" aria-label="@(item.IsStarred ? "Starred" : "Not starred")">
+                            @Icons.Get("star", 20, "icon-on")@Icons.Get("star_border", 20, "icon-off")
+                        </button>
+                    }
+                    else
+                    {
+                        <span class="star-placeholder"></span>
+                    }
+                    <span class="sender" title="@item.CorrespondentEmail">
+                        @if (isDraft)
+                        {
+                            <span class="draft-label">Draft</span>
+                        }
+                        @item.Correspondent
+                    </span>
+                    <span class="summary">
+                        <span class="subject">@(string.IsNullOrWhiteSpace(item.Subject) ? "(no subject)" : item.Subject)</span>
+                        @if (!string.IsNullOrWhiteSpace(item.Snippet))
+                        {
+                            <span class="snippet"> - @item.Snippet</span>
+                        }
+                    </span>
+                    @if (!string.IsNullOrEmpty(item.Status) && item.Status != "sent" && item.Status != "delivered")
+                    {
+                        <span class="status-chip status-@item.Status.Replace(' ', '-')">@item.Status</span>
+                    }
+                    @if (item.HasAttachments)
+                    {
+                        <span class="attach-icon" title="Has attachment">@Icons.Get("attach", 18)</span>
+                    }
+                    <time class="date" datetime="@date.ToString("o")" data-format="list">@(date.Date == today ? date.ToString("HH:mm") : date.ToString("MMM d"))</time>
+                </li>
+            }
+        </ul>
+    }
+</section>

@@ -1,0 +1,50 @@
+@model ClientsPageViewModel
+@{
+    ViewData["Title"] = "Clients - Master Settings";
+}
+<div class="settings">
+    <partial name="_SettingsHeader" />
+    <div class="settings-body">
+        <div class="settings-bar">
+            <h2>Clients</h2>
+            <a class="btn btn-primary" asp-action="NewClient">@Icons.Get("add", 18) Add client</a>
+        </div>
+        <p class="muted">Each client is a customer whose mail you host. Add the client, then add its domains, for example abc.com.np for one client and bbc.com.np for another.</p>
+        @if (Model.Clients.Count == 0)
+        {
+            <div class="empty-state">No clients yet. Press Add client to set up the first one.</div>
+        }
+        else
+        {
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Client</th>
+                        <th class="hide-sm">Contact</th>
+                        <th class="num">Domains</th>
+                        <th class="num">Mailboxes</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var c in Model.Clients)
+                    {
+                        <tr>
+                            <td><a class="row-link" asp-action="Client" asp-route-id="@c.ClientId">@c.Name</a></td>
+                            <td class="hide-sm">
+                                @c.ContactPerson
+                                @if (!string.IsNullOrEmpty(c.Email))
+                                {
+                                    <div class="muted">@c.Email</div>
+                                }
+                            </td>
+                            <td class="num">@c.Domains</td>
+                            <td class="num">@c.Mailboxes</td>
+                            <td><span class="chip @(c.IsActive ? "on" : "off")">@(c.IsActive ? "On" : "Off")</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>

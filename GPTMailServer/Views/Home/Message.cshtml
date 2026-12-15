@@ -1,0 +1,140 @@
+@model MailDetailViewModel
+@{
+    ViewData["Folder"] = Model.Folder;
+    ViewData["Title"] = string.IsNullOrWhiteSpace(Model.Subject) ? "(no subject)" : Model.Subject;
+    var backAction = Model.Folder switch
+    {
+        MailboxFolder.Starred => "Starred",
+        MailboxFolder.Sent => "Sent",
+        MailboxFolder.Spam => "Spam",
+        MailboxFolder.Trash => "Trash",
+        _ => "Index"
+    };
+    var isInbox = Model.Kind == MailKind.Inbox;
+    var date = DateTime.SpecifyKind(Model.Date, DateTimeKind.Utc);
+    var initial = Model.From.Display.Length > 0 ? Model.From.Display.Substring(0, 1).ToUpperInvariant() : "?";
+    var spfWarning = isInbox && Model.SpfResult is not null &&
+                     (Model.SpfResult.Equals("fail", StringComparison.OrdinalIgnoreCase) || Model.SpfResult.Equals("softfail", StringComparison.OrdinalIgnoreCase));
+    var bodyUrl = Url.Action("Body", "Home", new { kind = Model.Kind, id = Model.Id });
+
+    string Names(IEnumerable<MailAddressView> list) => string.Join(", ", list.Select(a => a.Display));
+}
+
+<article class="message" data-id="@Model.Id" data-kind="@Model.Kind" data-back="@Url.Action(backAction, "Home")">
+    <div class="toolbar">
+        <a class="icon-btn" asp-action="@backAction" title="Back" aria-label="Back">@Icons.Get("arrow_back")</a>
+        @if (isInbox && !Model.IsTrash && !Model.IsSpam)
+        {
+            <button type="button" class="icon-btn" data-msg-action="spam" title="Report spam" aria-label="Report spam">@Icons.Get("report")</button>
+            <button type="button" class="icon-btn" data-msg-action="trash" title="Delete" aria-label="Delete">@Icons.Get("delete")</button>
+            <button type="button" class="icon-btn" data-msg-action="unread" title="Mark as unread" aria-label="Mark as unread">@Icons.Get("mail")</button>
+        }
+        else if (isInbox && Model.IsSpam)
+        {
+            <button type="button" class="btn btn-outline" data-msg-action="notspam">Not spam</button>
+            <button type="button" class="icon-btn" data-msg-action="delete" data-confirm="Delete this message forever?" title="Delete forever" aria-label="Delete forever">@Icons.Get("delete")</button>
+        }
+        else if (isInbox && Model.IsTrash)
+        {
+            <button type="button" class="icon-btn" data-msg-action="restore" title="Move to Inbox" aria-label="Move to Inbox">@Icons.Get("restore")</button>
+            <button type="button" class="icon-btn" data-msg-action="delete" data-confirm="Delete this message forever?" title="Delete forever" aria-label="Delete forever">@Icons.Get("delete")</button>
+        }
+        else
+        {
+            <button type="button" class="icon-btn" data-msg-action="delete" data-confirm="Delete this sent message forever? People who received it keep their copy." title="Delete forever" aria-label="Delete forever">@Icons.Get("delete")</button>
+        }
+    </div>
+
+    <header class="message-head">
+        <h1 class="message-subject">@(string.IsNullOrWhiteSpace(Model.Subject) ? "(no subject)" : Model.Subject)</h1>
+        @if (Model.IsSpam)
+        {
+            <span class="label-chip">Spam</span>
+        }
+        <button type="button" class="star @(Model.IsStarred ? "on" : null)" data-star="@(Model.IsStarred ? "true" : "false")"
+                title="@(Model.IsStarred ? "Starred" : "Not starred")" aria-label="@(Model.IsStarred ? "Starred" : "Not starred")">
+            @Icons.Get("star", 20, "icon-on")@Icons.Get("star_border", 20, "icon-off")
+        </button>
+    </header>
+
+    @if (spfWarning)
+    {
+        <div class="alert alert-warning">@Icons.Get("warning", 18) Be careful with this message. The sending server is not allowed to send mail for @(Model.From.Email.Contains('@') ? Model.From.Email.Split('@')[1] : Model.From.Email), so it may not be from who it says.</div>
+    }
+    @if (!isInbox && Model.DeliveryStatus is "sending")
+    {
+        <div class="alert alert-info">This message is still being delivered. The server keeps retrying recipients whose mail servers didn't answer yet.</div>
+    }
+    @if (!isInbox && Model.FailedRecipients.Count > 0)
+    {
+        <div class="alert alert-warning">@Icons.Get("warning", 18) This message couldn't be delivered to @Names(Model.FailedRecipients). Details are in the delivery notice in your inbox.</div>
+    }
+
+    <div class="message-meta">
+        <div class="avatar">@initial</div>
+        <div class="meta-main">
+            <div class="from-line">
+                <strong>@Model.From.Display</strong>
+                @if (!string.IsNullOrEmpty(Model.From.Name))
+                {
+                    <span class="from-email">&lt;@Model.From.Email&gt;</span>
+                }
+            </div>
+            <details class="recipients">
+                <summary>to @(Model.To.Count > 0 ? Names(Model.To) : "undisclosed recipients")@(Model.Cc.Count > 0 ? ", " + Names(Model.Cc) : "")</summary>
+                <dl>
+                    <dt>from:</dt><dd>@Model.From.Display &lt;@Model.From.Email&gt;</dd>
+                    @if (Model.To.Count > 0) { <dt>to:</dt><dd>@string.Join(", ", Model.To.Select(a => a.Email))</dd> }
+                    @if (Model.Cc.Count > 0) { <dt>cc:</dt><dd>@string.Join(", ", Model.Cc.Select(a => a.Email))</dd> }
+                    @if (Model.Bcc.Count > 0) { <dt>bcc:</dt><dd>@string.Join(", ", Model.Bcc.Select(a => a.Email))</dd> }
+                    <dt>date:</dt><dd><time datetime="@date.ToString("o")" data-format="full">@date.ToString("u")</time></dd>
+                    <dt>subject:</dt><dd>@Model.Subject</dd>
+                    @if (isInbox && Model.SpfResult != null) { <dt>sender check:</dt><dd>SPF @Model.SpfResult</dd> }
+                    @if (!isInbox && Model.DeliveryStatus != null) { <dt>delivery:</dt><dd>@Model.DeliveryStatus</dd> }
+                </dl>
+            </details>
+        </div>
+        <time class="message-date" datetime="@date.ToString("o")" data-format="full">@date.ToString("u")</time>
+        <button type="button" class="icon-btn" data-respond="reply" title="Reply" aria-label="Reply">@Icons.Get("reply")</button>
+    </div>
+
+    <div class="message-body">
+        @if (Model.HasHtml)
+        {
+            <iframe class="body-frame" src="@bodyUrl" title="Message body" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" loading="lazy"></iframe>
+        }
+        else
+        {
+            <div class="text-body">@Model.TextBody</div>
+        }
+    </div>
+
+    @if (Model.Attachments.Count > 0)
+    {
+        <section class="attachments" aria-label="Attachments">
+            <h2>@Model.Attachments.Count attachment@(Model.Attachments.Count == 1 ? "" : "s")</h2>
+            <ul>
+                @foreach (var attachment in Model.Attachments)
+                {
+                    <li>
+                        <a class="attachment-card" href="@attachment.DownloadUrl" download="@attachment.FileName" title="Download @attachment.FileName">
+                            <span class="attachment-icon">@Icons.Get("file", 28)</span>
+                            <span class="attachment-name">@attachment.FileName</span>
+                            <span class="attachment-size">@Icons.FileSize(attachment.Size)</span>
+                            <span class="attachment-download">@Icons.Get("download", 18)</span>
+                        </a>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+
+    <div class="respond-bar">
+        <button type="button" class="btn btn-outline" data-respond="reply">@Icons.Get("reply", 18) Reply</button>
+        @if (Model.To.Count + Model.Cc.Count > 1)
+        {
+            <button type="button" class="btn btn-outline" data-respond="replyall">@Icons.Get("reply_all", 18) Reply all</button>
+        }
+        <button type="button" class="btn btn-outline" data-respond="forward">@Icons.Get("forward", 18) Forward</button>
+    </div>
+</article>

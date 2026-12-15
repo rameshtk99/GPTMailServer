@@ -1,256 +1,146 @@
-﻿using GPTMailServer.Models;
+using System.Globalization;
+using System.Security.Claims;
 using GPTMailServer.Models.ViewModel;
 using GPTMailServer.Services.Account;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using PhoneNumbers;
-using System.ComponentModel.DataAnnotations;
-using System.Security.Claims;
-using System.Text;
+using Microsoft.AspNetCore.RateLimiting;
+using static GPTMailServer.Models.MailDbModel;
 
 namespace GPTMailServer.Controllers
 {
+    [AllowAnonymous]
     public class AccountController : Controller
     {
-        private readonly AccountService _accService;
-        public AccountController(AccountService accService)
+        private readonly AccountService _accounts;
+        private readonly Data.Repositories.AccountRepository _accountRepo;
+        private readonly ILogger<AccountController> _logger;
+
+        public AccountController(AccountService accounts, Data.Repositories.AccountRepository accountRepo, ILogger<AccountController> logger)
         {
-            _accService = accService;
+            _accounts = accounts;
+            _accountRepo = accountRepo;
+            _logger = logger;
         }
 
-        // Dummy DB (replace with real database query)
-        private static List<MailDbModel.MailUser> _users = new();
-
-        // TODO: Remove this after you add DB
-        //public AccountController()
-        //{
-        //    // Pre-registered sample user (hashed password)
-        //    if (!_users.Any())
-        //    {
-        //        var salt = Guid.NewGuid().ToString();
-        //        var passwordHash = HashPassword("test12345", salt);
-
-        //        _users.Add(new MailDbModel.MailUser
-        //        {
-        //            MailUserId = 1,
-        //            FullName = "Demo User",
-        //            EmailAddress = "demo@mail.com",
-        //            Salt = salt,
-        //            PasswordHash = passwordHash
-        //        });
-        //    }
-        //}
-
         [HttpGet]
-        public IActionResult Login()
+        public IActionResult Login(string? returnUrl = null)
         {
-            return View();
+            if (User.Identity?.IsAuthenticated == true)
+            {
+                return RedirectToAction("Index", "Home");
+            }
+
+            return View(new LoginViewModel { ReturnUrl = returnUrl });
         }
 
         [HttpPost]
-        public async Task<IActionResult> Login(AccountViewModel.User model)
+        [ValidateAntiForgeryToken]
+        [EnableRateLimiting(RateLimitPolicies.SignIn)]
+        public async Task<IActionResult> Login(LoginViewModel model, CancellationToken ct)
         {
             if (!ModelState.IsValid)
-                return View(model);
-
-            var result = await _accService.Login(model);
-
-            if (!result.IsSuccess)
             {
-                ModelState.AddModelError("ErrorMessage", result.Message ?? "Invalid login attempt");
                 return View(model);
             }
 
-            if (result.IsSuccess && result.Data != null)
+            var user = await _accounts.SignInAsync(model.EmailAddress, model.Password, ct);
+            if (user == null)
             {
-                dynamic data = result.Data;
-                List<string> myList = ((IEnumerable<object>)data).Select(x => x?.ToString() ?? string.Empty).ToList();
-                string nameProp = string.Join(", ", myList);
-                string extractedName = nameProp.Split('=')[1].TrimEnd('}');
-                string username = extractedName.Trim();
-
-
-                // Store in session
-                HttpContext.Session.SetString("UserEmail", model.EmailAddress);
-                HttpContext.Session.SetString("UserName", username);
-
-                // Create claims identity
-                var claims = new List<Claim>
-                {
-                    new Claim(ClaimTypes.Name, username),
-                    new Claim(ClaimTypes.Email, model.EmailAddress)
-                };
-
-                var claimsIdentity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
-
-                await HttpContext.SignInAsync(
-                    CookieAuthenticationDefaults.AuthenticationScheme,
-                    new ClaimsPrincipal(claimsIdentity));
+                _logger.LogInformation("Failed sign-in attempt");
+                ModelState.AddModelError(string.Empty, "Wrong email or password. Try again.");
+                model.Password = string.Empty;
+                return View(model);
             }
 
-            return RedirectToAction("Index", "Home");
+            await SignInCookieAsync(user, model.RememberMe);
+            return Url.IsLocalUrl(model.ReturnUrl) ? LocalRedirect(model.ReturnUrl!) : RedirectToAction("Index", "Home");
         }
 
         [HttpGet]
-        public IActionResult Register()
+        public async Task<IActionResult> Register(CancellationToken ct)
         {
-            return View();
+            var domains = await _accountRepo.GetSignUpDomainsAsync(ct);
+            return View(new RegisterViewModel { Domains = domains, Domain = domains.FirstOrDefault() ?? string.Empty });
         }
 
         [HttpPost]
-        public async Task<IActionResult> Register(AccountViewModel.RegisterViewModel model)
+        [ValidateAntiForgeryToken]
+        [EnableRateLimiting(RateLimitPolicies.SignIn)]
+        public async Task<IActionResult> Register(RegisterViewModel model, CancellationToken ct)
         {
+            model.Domains = await _accountRepo.GetSignUpDomainsAsync(ct);
             if (!ModelState.IsValid)
-                return View(model);
-
-            var emailDomain = await _accService.getDomain();
-
-            // Validate Email Address format
-            if (!new EmailAddressAttribute().IsValid(model.EmailAddress))
             {
-                ModelState.AddModelError("EmailAddress", "Invalid email address format.");
                 return View(model);
             }
 
-            // Check if email ends with the configured domain
-            if (!model.EmailAddress.EndsWith($"@{emailDomain}", StringComparison.OrdinalIgnoreCase))
+            var result = await _accounts.RegisterAsync(model, ct);
+            if (!result.Success)
             {
-                ModelState.AddModelError("EmailAddress", $"Email must be from {emailDomain} domain.");
+                ModelState.AddModelError(string.Empty, result.Error ?? "Your account could not be created.");
                 return View(model);
             }
 
-            // Verify password match
-            if (model.PasswordHash != model.ConfirmPassword)
-            {
-                ModelState.AddModelError("ConfirmPassword", "Passwords do not match.");
-                return View(model);
-            }
-
-            // Validate password strength
-            if (model.PasswordHash.Length < 8)
-            {
-                ModelState.AddModelError("PasswordHash", "Password must be at least 8 characters long.");
-                return View(model);
-            }
-
-            // Validate Mobile Number
-            try
-            {
-                var phoneNumberUtil = PhoneNumberUtil.GetInstance();
-                var countryCode = "NP";
-                var phoneNumber = phoneNumberUtil.Parse(model.MobileNo.ToString(), countryCode);
-
-                if (!phoneNumberUtil.IsValidNumber(phoneNumber))
-                {
-                    ModelState.AddModelError("MobileNo", "Invalid mobile number.");
-                    return View(model);
-                }
-            }
-            catch (NumberParseException)
-            {
-                ModelState.AddModelError("MobileNo", "Invalid mobile number format.");
-                return View(model);
-            }
-
-            // Attempt to create user
-            var result = await _accService.CreateMailUser(model);
-
-            if (!result.IsSuccess)
-            {
-                var errorMessage = result.Message ?? "Registration failed. Please try again.";
-
-                if (errorMessage.Contains("email", StringComparison.OrdinalIgnoreCase))
-                {
-                    ModelState.AddModelError("EmailAddress", errorMessage);
-                }
-                else if (errorMessage.Contains("mobile", StringComparison.OrdinalIgnoreCase))
-                {
-                    ModelState.AddModelError("MobileNo", errorMessage);
-                }
-                else
-                {
-                    ModelState.AddModelError(string.Empty, errorMessage);
-                }
-
-                return View(model);
-            }
-
-            // Registration successful - set session values
-            HttpContext.Session.SetString("UserEmail", model.EmailAddress);
-            HttpContext.Session.SetString("UserName", model.FullName);
-
-            // Create and set authentication cookie (like login method)
-            var claims = new List<Claim>
-            {
-                new Claim(ClaimTypes.Name, model.FullName),
-                new Claim(ClaimTypes.Email, model.EmailAddress),
-                // Add additional claims as needed (e.g., roles)
-            };
-
-            var authProperties = new AuthenticationProperties
-            {
-                IsPersistent = false, // Set to true for "remember me" functionality
-                ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(15) // Session timeout
-            };
-
-            var claimsIdentity = new ClaimsIdentity(
-                claims,
-                CookieAuthenticationDefaults.AuthenticationScheme);
-
-            await HttpContext.SignInAsync(
-                CookieAuthenticationDefaults.AuthenticationScheme,
-                new ClaimsPrincipal(claimsIdentity),
-                authProperties);
-
-            // Add success message
-            TempData["RegistrationSuccess"] = true;
-
+            await SignInCookieAsync(result.User!, persistent: false);
             return RedirectToAction("Index", "Home");
         }
 
+        /// <summary>Domains a new account can use (kept for the existing sign-up script).</summary>
         [HttpGet]
-        public async Task<IActionResult> getdomain()
+        public async Task<IActionResult> GetDomain(CancellationToken ct)
         {
-            var domain = await _accService.getDomain();
-            return Json(new { domain });
-            //return View(domain);
+            return Json(await _accountRepo.GetSignUpDomainsAsync(ct));
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Logout()
         {
-            // Clear the current session
-            HttpContext.Session.Clear();
-
-            // Sign out of the authentication scheme
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-
-            // Clear any existing identity
-            HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
-
-            return RedirectToAction("Login", "Account");
+            return RedirectToAction(nameof(Login));
         }
-       
-        public async Task<IActionResult> Inbox()
+
+        /// <summary>Shown when a signed-in user opens a page they may not use, such as Master Settings.</summary>
+        [HttpGet]
+        public IActionResult AccessDenied()
         {
-            // HttpContext.Session.SetString("UserEmail", model.EmailAddress);
-            var useremail = HttpContext.Session.GetString("UserEmail");
-            if (useremail == null)
+            if (User.Identity?.IsAuthenticated != true)
             {
-                return RedirectToAction("Login");
-            }
-            var userid = await _accService.GetMailUserId(useremail);
-            if (userid == 0 )
-            {
-                return RedirectToAction("Login");
+                return RedirectToAction(nameof(Login));
             }
 
-            var inboxItems = await _accService.GetInbox(userid);
-
-            return View(inboxItems);
+            Response.StatusCode = StatusCodes.Status403Forbidden;
+            return View();
         }
 
+        private async Task SignInCookieAsync(MailUser user, bool persistent)
+        {
+            var claims = new List<Claim>
+            {
+                new(ClaimTypes.NameIdentifier, user.mailuserid.ToString(CultureInfo.InvariantCulture)),
+                new(ClaimTypes.Name, user.fullname),
+                new(ClaimTypes.Email, user.emailaddress)
+            };
+
+            var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+            await HttpContext.SignInAsync(
+                CookieAuthenticationDefaults.AuthenticationScheme,
+                new ClaimsPrincipal(identity),
+                new AuthenticationProperties
+                {
+                    IsPersistent = persistent,
+                    ExpiresUtc = persistent ? DateTimeOffset.UtcNow.AddDays(14) : null,
+                    AllowRefresh = true
+                });
+        }
+    }
+
+    public static class RateLimitPolicies
+    {
+        public const string SignIn = "sign-in";
+        public const string Api = "mail-api";
     }
 }

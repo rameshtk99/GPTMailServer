@@ -1,0 +1,168 @@
+@model ClientPageViewModel
+@{
+    ViewData["Title"] = (Model.IsNew ? "Add client" : Model.Form.Name) + " - Master Settings";
+}
+<div class="settings">
+    <partial name="_SettingsHeader" />
+    <div class="settings-body">
+        <div class="breadcrumb"><a asp-action="Clients">Clients</a> › <span>@(Model.IsNew ? "Add client" : Model.Form.Name)</span></div>
+        <div class="settings-bar">
+            <h2>@(Model.IsNew ? "Add client" : Model.Form.Name)</h2>
+            @if (!Model.IsNew)
+            {
+                <span class="chip @(Model.IsActive ? "on" : "off")">@(Model.IsActive ? "On" : "Off")</span>
+            }
+        </div>
+
+        @if (!string.IsNullOrEmpty(Model.NewApiKey))
+        {
+            <div class="secret-box" role="alert">
+                @Icons.Get("key", 20)
+                <code id="new-api-key">@Model.NewApiKey</code>
+                <button type="button" class="btn btn-outline btn-small" data-copy="new-api-key">@Icons.Get("copy", 16) Copy</button>
+            </div>
+            <p class="muted">Copy this API key now and keep it somewhere safe. It is shown only once.</p>
+        }
+
+        <section class="settings-section">
+            <h3>General</h3>
+            <form method="post" asp-action="SaveClient" novalidate>
+                <input type="hidden" asp-for="Form.ClientId" />
+                <div asp-validation-summary="ModelOnly" class="notice error"></div>
+                <div class="settings-row">
+                    <label class="label" asp-for="Form.Name"></label>
+                    <div>
+                        <input asp-for="Form.Name" type="text" maxlength="200" autocomplete="off" placeholder="ABC Traders Pvt. Ltd." />
+                        <span asp-validation-for="Form.Name" class="field-error"></span>
+                    </div>
+                </div>
+                <div class="settings-row">
+                    <label class="label" asp-for="Form.ContactPerson"></label>
+                    <div>
+                        <input asp-for="Form.ContactPerson" type="text" maxlength="200" />
+                        <span asp-validation-for="Form.ContactPerson" class="field-error"></span>
+                    </div>
+                </div>
+                <div class="settings-row">
+                    <label class="label" asp-for="Form.Phone"></label>
+                    <div>
+                        <input asp-for="Form.Phone" type="tel" maxlength="30" />
+                        <span asp-validation-for="Form.Phone" class="field-error"></span>
+                    </div>
+                </div>
+                <div class="settings-row">
+                    <label class="label" asp-for="Form.Email"><span>Contact email</span><small>Their own address for billing or notices</small></label>
+                    <div>
+                        <input asp-for="Form.Email" type="email" maxlength="320" />
+                        <span asp-validation-for="Form.Email" class="field-error"></span>
+                    </div>
+                </div>
+                <div class="settings-row">
+                    <label class="label" asp-for="Form.Address"></label>
+                    <div>
+                        <input asp-for="Form.Address" type="text" maxlength="500" />
+                        <span asp-validation-for="Form.Address" class="field-error"></span>
+                    </div>
+                </div>
+                <div class="settings-row">
+                    <label class="label" asp-for="Form.Notes"></label>
+                    <div>
+                        <textarea asp-for="Form.Notes" maxlength="2000" rows="3"></textarea>
+                        <span asp-validation-for="Form.Notes" class="field-error"></span>
+                    </div>
+                </div>
+                <div class="settings-actions">
+                    <button type="submit" class="btn btn-primary">@(Model.IsNew ? "Add client" : "Save changes")</button>
+                    <a class="btn btn-outline" asp-action="Clients">Cancel</a>
+                </div>
+            </form>
+        </section>
+
+        @if (!Model.IsNew)
+        {
+            <section class="settings-section">
+                <div class="settings-bar">
+                    <h3 style="margin:0;flex:1">Domains</h3>
+                    <a class="btn btn-outline btn-small" asp-action="NewDomain" asp-route-clientId="@Model.Form.ClientId">@Icons.Get("add", 16) Add domain</a>
+                </div>
+                @if (Model.Domains.Count == 0)
+                {
+                    <div class="empty-state">This client has no domain yet. Press Add domain.</div>
+                }
+                else
+                {
+                    <table class="data-table">
+                        <thead><tr><th>Domain</th><th class="num">Mailboxes</th><th>DKIM</th><th>Status</th></tr></thead>
+                        <tbody>
+                            @foreach (var d in Model.Domains)
+                            {
+                                <tr>
+                                    <td><a class="row-link" asp-action="Domain" asp-route-id="@d.DomainId">@d.DomainName</a></td>
+                                    <td class="num">@d.Mailboxes@(d.MaxUsers.HasValue ? " / " + d.MaxUsers : "")</td>
+                                    <td><span class="chip @(d.HasDkim ? "on" : "warn")">@(d.HasDkim ? "Key set" : "No key")</span></td>
+                                    <td><span class="chip @(d.IsActive ? "on" : "off")">@(d.IsActive ? "On" : "Off")</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </section>
+
+            <section class="settings-section">
+                <h3>API keys</h3>
+                <p class="help">Give a key to the client's own software so it can send mail through this server. A key can only send from this client's domains.</p>
+                @if (Model.ApiKeys.Count > 0)
+                {
+                    <table class="data-table">
+                        <thead><tr><th>Name</th><th>Key starts with</th><th class="hide-sm">Created</th><th class="hide-sm">Last used</th><th>Status</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var k in Model.ApiKeys)
+                            {
+                                <tr>
+                                    <td>@k.Name</td>
+                                    <td><code>@k.KeyPrefix…</code></td>
+                                    <td class="hide-sm"><time datetime="@k.CreatedAt.ToString("o")" data-format="list">@k.CreatedAt.ToString("u")</time></td>
+                                    <td class="hide-sm">
+                                        @if (k.LastUsedAt.HasValue)
+                                        {
+                                            <time datetime="@k.LastUsedAt.Value.ToString("o")" data-format="list">@k.LastUsedAt.Value.ToString("u")</time>
+                                        }
+                                        else
+                                        {
+                                            <span class="muted">Never</span>
+                                        }
+                                    </td>
+                                    <td><span class="chip @(k.IsRevoked ? "bad" : "on")">@(k.IsRevoked ? "Revoked" : "Active")</span></td>
+                                    <td class="actions">
+                                        @if (!k.IsRevoked)
+                                        {
+                                            <form method="post" asp-action="RevokeApiKey" asp-route-id="@Model.Form.ClientId" asp-route-keyId="@k.ApiKeyId" data-confirm="Revoke the key &quot;@k.Name&quot;? Software using it stops sending mail at once.">
+                                                <button type="submit" class="btn btn-danger btn-small">Revoke</button>
+                                            </form>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+                <form method="post" asp-action="CreateApiKey" asp-route-id="@Model.Form.ClientId" class="inline-form" style="margin-top:12px">
+                    <input type="text" name="name" maxlength="100" placeholder="Key name, for example Billing system" aria-label="Key name" required />
+                    <button type="submit" class="btn btn-outline btn-small">@Icons.Get("key", 16) Create API key</button>
+                </form>
+            </section>
+
+            <section class="settings-section">
+                <h3>@(Model.IsActive ? "Turn off this client" : "Turn this client back on")</h3>
+                <p class="help">@(Model.IsActive
+                    ? "Turning a client off stops mail for all its domains and signs its users out. Nothing is deleted."
+                    : "Turning the client on lets its domains send and receive mail again.")</p>
+                <form method="post" asp-action="ClientActive" asp-route-id="@Model.Form.ClientId"
+                      data-confirm="@(Model.IsActive ? "Turn off " + Model.Form.Name + "? All its domains stop receiving mail." : "Turn " + Model.Form.Name + " back on?")">
+                    <input type="hidden" name="active" value="@(Model.IsActive ? "false" : "true")" />
+                    <button type="submit" class="btn @(Model.IsActive ? "btn-danger" : "btn-primary")">@(Model.IsActive ? "Turn off client" : "Turn on client")</button>
+                </form>
+            </section>
+        }
+    </div>
+</div>

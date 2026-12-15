@@ -1,0 +1,299 @@
+@model DomainPageViewModel
+@{
+    var title = Model.IsNew ? "Add domain" : Model.Form.DomainName;
+    ViewData["Title"] = title + " - Master Settings";
+    var mailboxError = ViewData["MailboxError"] as string;
+    var activeMailboxes = Model.Mailboxes.Where(m => m.IsActive).ToList();
+}
+<div class="settings">
+    <partial name="_SettingsHeader" />
+    <div class="settings-body">
+        <div class="breadcrumb">
+            <a asp-action="Domains">Domains</a> ›
+            @if (!Model.IsNew)
+            {
+                <a asp-action="Client" asp-route-id="@Model.Form.ClientId">@Model.ClientName</a> <span>›</span>
+            }
+            <span>@title</span>
+        </div>
+        <div class="settings-bar">
+            <h2>@title</h2>
+            @if (!Model.IsNew)
+            {
+                if (!Model.ClientActive)
+                {
+                    <span class="chip off">Client off</span>
+                }
+                else
+                {
+                    <span class="chip @(Model.IsActive ? "on" : "off")">@(Model.IsActive ? "On" : "Off")</span>
+                }
+            }
+        </div>
+
+        <section class="settings-section">
+            <h3>General</h3>
+            <form method="post" asp-action="@(Model.IsNew ? "CreateDomain" : "UpdateDomain")" asp-route-id="@(Model.IsNew ? (long?)null : Model.Form.DomainId)" novalidate>
+                <div asp-validation-summary="ModelOnly" class="notice error"></div>
+                <div class="settings-row">
+                    <label class="label" asp-for="Form.ClientId"></label>
+                    <div>
+                        @if (Model.IsNew)
+                        {
+                            <select asp-for="Form.ClientId">
+                                <option value="0">Choose the client</option>
+                                @foreach (var c in Model.Clients)
+                                {
+                                    <option value="@c.ClientId" selected="@(c.ClientId == Model.Form.ClientId)">@c.Name@(c.IsActive ? "" : " (off)")</option>
+                                }
+                            </select>
+                            <span asp-validation-for="Form.ClientId" class="field-error"></span>
+                        }
+                        else
+                        {
+                            <input type="hidden" asp-for="Form.ClientId" />
+                            <input type="text" value="@Model.ClientName" readonly aria-label="Client" />
+                        }
+                    </div>
+                </div>
+                <div class="settings-row">
+                    <label class="label" asp-for="Form.DomainName"><span>Domain</span><small>The part after @@ in addresses</small></label>
+                    <div>
+                        @if (Model.IsNew)
+                        {
+                            <input asp-for="Form.DomainName" type="text" maxlength="253" autocomplete="off" spellcheck="false" placeholder="abc.com.np" />
+                            <span asp-validation-for="Form.DomainName" class="field-error"></span>
+                        }
+                        else
+                        {
+                            <input type="hidden" asp-for="Form.DomainName" />
+                            <input type="text" value="@Model.Form.DomainName" readonly aria-label="Domain" />
+                            <span class="hint">A domain name can't be changed. Add the new domain instead.</span>
+                        }
+                    </div>
+                </div>
+                <div class="settings-row">
+                    <label class="label" asp-for="Form.DkimSelector"><span>DKIM selector</span><small>Name of the DKIM record in DNS</small></label>
+                    <div>
+                        <input asp-for="Form.DkimSelector" type="text" maxlength="63" autocomplete="off" spellcheck="false" />
+                        <span asp-validation-for="Form.DkimSelector" class="field-error"></span>
+                        <span class="hint">Change it only when you rotate keys; the DNS record name changes with it.</span>
+                    </div>
+                </div>
+                <div class="settings-row">
+                    <span class="label">Sign-up</span>
+                    <div>
+                        <label class="check"><input asp-for="Form.AllowSignUp" type="checkbox" /> Let people create their own mailbox on this domain</label>
+                        <span class="hint">When it's off, only you can create mailboxes here, and the domain isn't listed on the sign-up page.</span>
+                    </div>
+                </div>
+                <div class="settings-row">
+                    <label class="label" asp-for="Form.MaxUsers"><span>Mailbox limit</span><small>Leave empty for no limit</small></label>
+                    <div>
+                        <input asp-for="Form.MaxUsers" type="number" min="1" max="1000000" style="max-width:160px" />
+                        <span asp-validation-for="Form.MaxUsers" class="field-error"></span>
+                    </div>
+                </div>
+                @if (!Model.IsNew)
+                {
+                    <div class="settings-row">
+                        <label class="label" asp-for="Form.PostmasterAddress"><span>Postmaster mailbox</span><small>Gets mail for postmaster@@ and abuse@@</small></label>
+                        <div>
+                            <select asp-for="Form.PostmasterAddress">
+                                <option value="">Server default mailbox</option>
+                                @foreach (var m in activeMailboxes)
+                                {
+                                    <option value="@m.EmailAddress" selected="@(string.Equals(m.EmailAddress, Model.Form.PostmasterAddress, StringComparison.OrdinalIgnoreCase))">@m.EmailAddress</option>
+                                }
+                            </select>
+                            <span asp-validation-for="Form.PostmasterAddress" class="field-error"></span>
+                        </div>
+                    </div>
+                }
+                <div class="settings-row">
+                    <label class="label" asp-for="Form.Notes"></label>
+                    <div>
+                        <textarea asp-for="Form.Notes" maxlength="2000" rows="3"></textarea>
+                        <span asp-validation-for="Form.Notes" class="field-error"></span>
+                    </div>
+                </div>
+                <div class="settings-actions">
+                    <button type="submit" class="btn btn-primary">@(Model.IsNew ? "Add domain" : "Save changes")</button>
+                    <a class="btn btn-outline" asp-action="Domains">Cancel</a>
+                </div>
+                @if (Model.IsNew)
+                {
+                    <p class="muted">A DKIM key is created for the domain and stored encrypted in the database. You'll see the DNS records to publish next.</p>
+                }
+            </form>
+        </section>
+
+        @if (!Model.IsNew)
+        {
+            <section class="settings-section" id="dns">
+                <div class="settings-bar">
+                    <h3 style="margin:0;flex:1">DNS records</h3>
+                    <a class="btn btn-outline btn-small" asp-action="Domain" asp-route-id="@Model.Form.DomainId" asp-route-check="true" asp-fragment="dns">Check DNS</a>
+                </div>
+                <p class="help">Ask whoever manages @Model.Form.DomainName's DNS to add these records. Mail is delivered and trusted only after they're published.</p>
+                <table class="data-table">
+                    <thead><tr><th>Type</th><th>Host</th><th>Value</th><th class="hide-sm">Why</th></tr></thead>
+                    <tbody>
+                        @for (var i = 0; i < Model.DnsRecords.Count; i++)
+                        {
+                            var r = Model.DnsRecords[i];
+                            <tr>
+                                <td>@r.Type</td>
+                                <td><code>@r.Host</code></td>
+                                <td>
+                                    <div class="record-value">
+                                        <span id="dns-value-@i">@r.Value</span>
+                                        <button type="button" class="icon-btn small" data-copy="dns-value-@i" title="Copy value" aria-label="Copy @r.Type value">@Icons.Get("copy", 16)</button>
+                                    </div>
+                                </td>
+                                <td class="hide-sm muted">@r.Purpose</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+
+                @if (Model.DnsCheck != null)
+                {
+                    <h3>What DNS shows now</h3>
+                    <table class="data-table dns-check">
+                        <thead><tr><th>Record</th><th>Result</th><th>Details</th></tr></thead>
+                        <tbody>
+                            @foreach (var c in Model.DnsCheck)
+                            {
+                                var (cls, text) = c.Status switch
+                                {
+                                    DnsCheckStatus.Ok => ("on", "OK"),
+                                    DnsCheckStatus.Warning => ("warn", "Check"),
+                                    DnsCheckStatus.Missing => ("bad", "Missing"),
+                                    _ => ("bad", "Error")
+                                };
+                                <tr>
+                                    <td>@c.Type <div class="muted"><code>@c.Host</code></div></td>
+                                    <td><span class="chip @cls">@text</span></td>
+                                    <td>
+                                        @c.Message
+                                        @if (!string.IsNullOrEmpty(c.Found))
+                                        {
+                                            <div class="muted record-value"><span>Found: @c.Found</span></div>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </section>
+
+            <section class="settings-section">
+                <h3>DKIM signing key</h3>
+                <p class="help">
+                    @if (Model.HasDkimKey)
+                    {
+                        <span class="chip on">Key set</span>
+                        <span>Stored encrypted. Created <time datetime="@Model.DkimCreatedAt?.ToString("o")" data-format="full">@Model.DkimCreatedAt?.ToString("u")</time>. Outgoing mail from @Model.Form.DomainName is signed with it.</span>
+                    }
+                    else
+                    {
+                        <span class="chip warn">No key</span>
+                        <span>Mail from this domain goes out unsigned until you create or import a key.</span>
+                    }
+                </p>
+                <form method="post" asp-action="GenerateDkim" asp-route-id="@Model.Form.DomainId"
+                      data-confirm="@(Model.HasDkimKey ? "Create a new DKIM key? Mail signed with it fails checks until the new DKIM record is published in DNS." : "Create a DKIM key for this domain?")">
+                    <button type="submit" class="btn btn-outline">@Icons.Get("key", 18) @(Model.HasDkimKey ? "Create new key" : "Create key")</button>
+                </form>
+                <details class="import">
+                    <summary>Import an existing private key</summary>
+                    <form method="post" asp-action="ImportDkim" asp-route-id="@Model.Form.DomainId" autocomplete="off"
+                          data-confirm="Replace this domain's DKIM key with the one you pasted?">
+                        <textarea name="privateKeyPem" spellcheck="false" placeholder="-----BEGIN PRIVATE KEY-----" aria-label="Private key in PEM format" required></textarea>
+                        <div><button type="submit" class="btn btn-outline btn-small">Import key</button></div>
+                    </form>
+                </details>
+            </section>
+
+            <section class="settings-section" id="mailboxes">
+                <h3>Mailboxes</h3>
+                <p class="help">@Model.Mailboxes.Count@(Model.Form.MaxUsers.HasValue ? " of " + Model.Form.MaxUsers : "") mailboxes.</p>
+                @if (Model.Mailboxes.Count > 0)
+                {
+                    <table class="data-table">
+                        <thead><tr><th>Name</th><th>Address</th><th class="hide-sm">Created</th><th>Status</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var m in Model.Mailboxes)
+                            {
+                                <tr>
+                                    <td>@m.FullName</td>
+                                    <td>@m.EmailAddress</td>
+                                    <td class="hide-sm"><time datetime="@m.CreatedAt.ToString("o")" data-format="list">@m.CreatedAt.ToString("u")</time></td>
+                                    <td><span class="chip @(m.IsActive ? "on" : "off")">@(m.IsActive ? "On" : "Off")</span></td>
+                                    <td class="actions">
+                                        <details class="row-menu">
+                                            <summary class="icon-btn" title="More" aria-label="More for @m.EmailAddress">@Icons.Get("more_vert", 20)</summary>
+                                            <div class="menu-panel">
+                                                <form method="post" asp-action="ResetPassword" asp-route-id="@Model.Form.DomainId" asp-route-userId="@m.MailUserId" class="inline-form" autocomplete="off">
+                                                    <input type="password" name="newPassword" minlength="8" maxlength="128" placeholder="New password" aria-label="New password for @m.EmailAddress" autocomplete="new-password" required />
+                                                    <button type="submit" class="btn btn-outline btn-small">Set</button>
+                                                </form>
+                                                <form method="post" asp-action="MailboxActive" asp-route-id="@Model.Form.DomainId" asp-route-userId="@m.MailUserId"
+                                                      data-confirm="@(m.IsActive ? "Turn off " + m.EmailAddress + "? Its owner is signed out and new mail is refused." : "Turn " + m.EmailAddress + " back on?")">
+                                                    <input type="hidden" name="active" value="@(m.IsActive ? "false" : "true")" />
+                                                    <button type="submit" class="btn btn-small @(m.IsActive ? "btn-danger" : "btn-outline")">@(m.IsActive ? "Turn off mailbox" : "Turn on mailbox")</button>
+                                                </form>
+                                            </div>
+                                        </details>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+
+                <h3>Create mailbox</h3>
+                @if (!string.IsNullOrEmpty(mailboxError))
+                {
+                    <div class="notice error" role="alert">@mailboxError</div>
+                }
+                <form method="post" asp-action="CreateMailbox" asp-route-id="@Model.Form.DomainId" asp-fragment="mailboxes" class="mailbox-form" autocomplete="off" novalidate>
+                    <div>
+                        <input asp-for="NewMailbox.FullName" type="text" maxlength="100" placeholder="Name" aria-label="Name" />
+                        <span asp-validation-for="NewMailbox.FullName" class="field-error"></span>
+                    </div>
+                    <div>
+                        <div class="addr">
+                            <input asp-for="NewMailbox.UserName" type="text" maxlength="64" placeholder="user name" aria-label="User name" spellcheck="false" autocomplete="off" />
+                            <span class="muted">@@@Model.Form.DomainName</span>
+                        </div>
+                        <span asp-validation-for="NewMailbox.UserName" class="field-error"></span>
+                    </div>
+                    <div>
+                        <input asp-for="NewMailbox.Password" type="password" maxlength="128" placeholder="Password" aria-label="Password" autocomplete="new-password" />
+                        <span asp-validation-for="NewMailbox.Password" class="field-error"></span>
+                    </div>
+                    <div>
+                        <input asp-for="NewMailbox.MobileNo" type="tel" maxlength="20" placeholder="Mobile (optional)" aria-label="Mobile number" />
+                        <span asp-validation-for="NewMailbox.MobileNo" class="field-error"></span>
+                    </div>
+                    <div><button type="submit" class="btn btn-primary">@Icons.Get("add", 18) Create mailbox</button></div>
+                </form>
+            </section>
+
+            <section class="settings-section">
+                <h3>@(Model.IsActive ? "Turn off this domain" : "Turn this domain back on")</h3>
+                <p class="help">@(Model.IsActive
+                    ? "Turning the domain off refuses its mail and signs its users out. Nothing is deleted."
+                    : "Turning the domain on lets it send and receive mail again.")</p>
+                <form method="post" asp-action="DomainActive" asp-route-id="@Model.Form.DomainId"
+                      data-confirm="@(Model.IsActive ? "Turn off " + Model.Form.DomainName + "? Mail for it will be refused." : "Turn " + Model.Form.DomainName + " back on?")">
+                    <input type="hidden" name="active" value="@(Model.IsActive ? "false" : "true")" />
+                    <button type="submit" class="btn @(Model.IsActive ? "btn-danger" : "btn-primary")">@(Model.IsActive ? "Turn off domain" : "Turn on domain")</button>
+                </form>
+            </section>
+        }
+    </div>
+</div>

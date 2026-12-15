@@ -1,0 +1,32 @@
+@model ActivityPageViewModel
+@{
+    ViewData["Title"] = "Activity - Master Settings";
+}
+<div class="settings">
+    <partial name="_SettingsHeader" />
+    <div class="settings-body">
+        <div class="settings-bar"><h2>Activity</h2></div>
+        <p class="muted">The latest 300 changes made in Master Settings, newest first. Passwords and keys are never written here.</p>
+        @if (Model.Entries.Count == 0)
+        {
+            <div class="empty-state">No changes yet.</div>
+        }
+        else
+        {
+            <table class="data-table">
+                <thead><tr><th>When</th><th>Who</th><th>What</th><th class="hide-sm">Details</th></tr></thead>
+                <tbody>
+                    @foreach (var e in Model.Entries)
+                    {
+                        <tr>
+                            <td><time datetime="@e.CreatedAt.ToString("o")" data-format="full">@e.CreatedAt.ToString("u")</time></td>
+                            <td>@e.ActorEmail@if (!string.IsNullOrEmpty(e.IpAddress)) {<div class="muted">@e.IpAddress</div>}</td>
+                            <td>@e.Action <span class="muted">@e.Entity@(string.IsNullOrEmpty(e.EntityKey) ? "" : " " + e.EntityKey)</span></td>
+                            <td class="hide-sm">@e.Details</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>

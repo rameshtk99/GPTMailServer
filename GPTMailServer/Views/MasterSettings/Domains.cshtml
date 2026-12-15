@@ -1,0 +1,60 @@
+@model DomainsPageViewModel
+@{
+    ViewData["Title"] = "Domains - Master Settings";
+}
+<div class="settings">
+    <partial name="_SettingsHeader" />
+    <div class="settings-body">
+        <div class="settings-bar">
+            <h2>Domains</h2>
+            <a class="btn btn-primary" asp-action="NewDomain">@Icons.Get("add", 18) Add domain</a>
+        </div>
+        <p class="muted">Every domain belongs to one client and has its own DKIM key, mailboxes and limits. Changes here work at once, with no restart.</p>
+        @if (Model.Domains.Count == 0)
+        {
+            <div class="empty-state">No domains yet. Press Add domain.</div>
+        }
+        else
+        {
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Domain</th>
+                        <th>Client</th>
+                        <th class="num">Mailboxes</th>
+                        <th class="hide-sm">DKIM</th>
+                        <th class="hide-sm">Sign-up</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var d in Model.Domains)
+                    {
+                        var working = d.IsActive && d.ClientActive;
+                        <tr>
+                            <td><a class="row-link" asp-action="Domain" asp-route-id="@d.DomainId">@d.DomainName</a></td>
+                            <td><a asp-action="Client" asp-route-id="@d.ClientId">@d.ClientName</a></td>
+                            <td class="num">@d.Mailboxes@(d.MaxUsers.HasValue ? " / " + d.MaxUsers : "")</td>
+                            <td class="hide-sm"><span class="chip @(d.HasDkim ? "on" : "warn")">@(d.HasDkim ? "Key set" : "No key")</span></td>
+                            <td class="hide-sm">@(d.AllowSignUp ? "Open" : "Admin only")</td>
+                            <td>
+                                @if (working)
+                                {
+                                    <span class="chip on">On</span>
+                                }
+                                else if (!d.ClientActive)
+                                {
+                                    <span class="chip off" title="The client is turned off">Client off</span>
+                                }
+                                else
+                                {
+                                    <span class="chip off">Off</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>
