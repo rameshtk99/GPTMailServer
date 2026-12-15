@@ -1,212 +1,134 @@
-﻿using System.Reflection.Metadata.Ecma335;
-using GPTMailServer.Data.Repo;
-using GPTMailServer.Models;
+using System.Globalization;
+using GPTMailServer.Data.Repositories;
 using GPTMailServer.Models.ViewModel;
-using GPTMailServer.Services.Send;
-using Microsoft.AspNetCore.Mvc;
-using MimeKit;
-using Org.BouncyCastle.Asn1.Ocsp;
-using static GPTMailServer.Models.Helper;
+using GPTMailServer.Services.Mail;
+using GPTMailServer.Services.Security;
+using PhoneNumbers;
 using static GPTMailServer.Models.MailDbModel;
-using static GPTMailServer.Models.ViewModel.AccountViewModel;
 
 namespace GPTMailServer.Services.Account
 {
+    public sealed record RegisterResult(bool Success, string? Error, MailUser? User);
+
     public class AccountService
     {
-        private readonly AccountDB _accountDB;
-        private readonly Encryption _encryption;
-        private readonly SendMail _sendMail;
-        public AccountService(AccountDB accountDB, Encryption encryption, SendMail sendMail)
+        private static readonly PhoneNumberUtil PhoneUtil = PhoneNumberUtil.GetInstance();
+
+        private readonly AccountRepository _accounts;
+        private readonly LocalDomainService _domains;
+        private readonly ILogger<AccountService> _logger;
+
+        public AccountService(AccountRepository accounts, LocalDomainService domains, ILogger<AccountService> logger)
         {
-            _accountDB = accountDB;
-            _encryption = encryption;
-            _sendMail = sendMail;
+            _accounts = accounts;
+            _domains = domains;
+            _logger = logger;
         }
 
-        public async Task<string> getDomain()
+        /// <summary>Checks the password and upgrades an old-style hash to PBKDF2 on a successful sign-in.</summary>
+        public async Task<MailUser?> SignInAsync(string email, string password, CancellationToken ct = default)
         {
-            var result = await _accountDB.getDomain();
-            return result;
-        }
-        public async Task<DataResult> CreateMailUser(RegisterViewModel email)
-        {
-            //Convert model RegisterViewModel to MailUser
-            DataResult result = new DataResult();
-            var Salt = Guid.NewGuid().ToString();
-            var mailuser = new MailUser
+            var user = await _accounts.FindActiveByEmailAsync(email, ct);
+            if (user == null)
             {
-                fullname = email.FullName,
-                gender = email.Gender,
-                dateofbirth = email.DateOfBirth,
-                mobileno = email.MobileNo,
-                recoveryemail = null,
-                emailaddress = email.EmailAddress,
-                salt = Salt,
-                passwordhash = _encryption.HashPassword(email.PasswordHash, Salt),
+                // Spend about the same time as a real check so the response time doesn't reveal which emails exist.
+                PasswordHasher.Verify(password, PasswordHasher.DummyHash, null);
+                return null;
+            }
+
+            var result = PasswordHasher.Verify(password, user.passwordhash, user.salt);
+            if (result == PasswordVerification.Failed)
+            {
+                return null;
+            }
+
+            if (result == PasswordVerification.SuccessRehashNeeded)
+            {
+                await _accounts.UpdatePasswordAsync(user.mailuserid, PasswordHasher.Hash(password), PasswordHasher.ModernSaltMarker, ct);
+                _logger.LogInformation("Upgraded the password hash for user {UserId}", user.mailuserid);
+            }
+
+            return user;
+        }
+
+        public async Task<RegisterResult> RegisterAsync(RegisterViewModel model, CancellationToken ct = default)
+        {
+            var domain = model.Domain.Trim().ToLowerInvariant();
+            if (!await _domains.IsLocalAsync(domain, ct))
+            {
+                return new RegisterResult(false, "Choose one of the listed domains.", null);
+            }
+
+            var email = $"{model.UserName.Trim().ToLowerInvariant()}@{domain}";
+            if (email.Length > 100)
+            {
+                return new RegisterResult(false, "That email address is too long.", null);
+            }
+
+            if (await _accounts.EmailExistsAsync(email, ct))
+            {
+                return new RegisterResult(false, "That user name is taken. Try another.", null);
+            }
+
+            if (!TryParseMobile(model.MobileNo, out var mobile))
+            {
+                return new RegisterResult(false, "Enter a valid mobile number.", null);
+            }
+
+            var dob = model.DateOfBirth!.Value;
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            if (dob > today || dob < today.AddYears(-130))
+            {
+                return new RegisterResult(false, "Enter a valid date of birth.", null);
+            }
+
+            var user = new MailUser
+            {
+                fullname = model.FullName.Trim(),
+                gender = model.Gender[0],
+                dateofbirth = dob,
+                mobileno = mobile,
+                recoveryemail = string.IsNullOrWhiteSpace(model.RecoveryEmail) ? null : model.RecoveryEmail.Trim(),
+                emailaddress = email,
+                passwordhash = PasswordHasher.Hash(model.Password),
+                salt = PasswordHasher.ModernSaltMarker,
                 isactive = true,
                 isdelete = false
             };
-            
-            result = await _accountDB.CreateMailUser(mailuser);
-            return result;
-        }
 
-        public async Task<DataResult<dynamic>> Login(User email)
-        { 
-            dynamic result = new DataResult<dynamic>();
-            var mailUserResult = await _accountDB.GetMailUser(email.EmailAddress, email.Password);
-            if (!mailUserResult.IsSuccess)
+            try
             {
-                result.IsSuccess = false;
-                result.Message = mailUserResult.Message;
-                return result;
+                await _accounts.AddAsync(user, ct);
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateException)
+            {
+                // Two sign-ups for the same name at the same moment: the unique index decides.
+                return new RegisterResult(false, "That user name is taken. Try another.", null);
             }
 
-            return mailUserResult;
+            return new RegisterResult(true, null, user);
         }
 
-        public async Task<long> GetMailUserId(string email)
+        /// <summary>Accepts Nepali numbers with or without +977, and international numbers with a + prefix.</summary>
+        internal static bool TryParseMobile(string input, out decimal digits)
         {
-            var result = await _accountDB.GetUserData(email);
-            if (result.MailUserId == null)
+            digits = 0;
+            try
             {
-                return 0;
+                var number = PhoneUtil.Parse(input, "NP");
+                if (!PhoneUtil.IsValidNumber(number))
+                {
+                    return false;
+                }
+
+                var national = number.NationalNumber.ToString(CultureInfo.InvariantCulture);
+                var value = number.CountryCode == 977 ? national : number.CountryCode.ToString(CultureInfo.InvariantCulture) + national;
+                return decimal.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out digits);
             }
-            var mailUserId = result.MailUserId;
-            return (long)mailUserId;
-        }
-        public async Task<bool> isValidEmail(string email)
-        {
-            var result = await _accountDB.IsEmailRegistered(email);
-            if (result == false)
-            {
-                return false;
-            }
-            else
-            {
-                return true;
-            }
-        }
-
-        public async Task<List<InBoxViewModel>> GetInbox(long mailUserId)
-        {
-            var result = await _accountDB.GetInbox(mailUserId);
-            return result;
-        }
-
-        public async Task<List<InBoxViewModel>> GetTrashbox(long mailUserId)
-        {
-            var result = await _accountDB.GetTrashbox(mailUserId);
-            return result;
-        }
-        public async Task<List<SentBoxViewModel>> GetSentbox(long mailUserId)
-        {
-            var result = await _accountDB.GetSentBox(mailUserId);
-            return result;
-        }
-        public async Task<List<InBoxViewModel>> GetStarredBox(long mailUserId)
-        {
-            var result = await _accountDB.GetStarredBox(mailUserId);
-            return result;
-        }
-
-        // Each method below is responsible for a specific action on the email
-        public async Task<bool> MarkEmailAsRead(long emailId)
-        {
-            var result = await _accountDB.MarkEmailAsRead(emailId);
-            return result;
-        }
-        public async Task<bool> moveTrash(String MessageId)
-        {
-            var result = await _accountDB.TrashEmail(MessageId);
-            return result;
-        }
-        public async Task<bool> moveToInbox(string MessageId)
-        {
-            var result = await _accountDB.MovetoInbox(MessageId);
-            return result;
-        }
-        public async Task<bool> MarkEmailAsStarred(string emailId)
-        {
-            var result = await _accountDB.MarkEmailAsStarred(emailId);
-            return result;
-        }
-        public async Task<bool> MarkEmailAsImportant(long emailId)
-        {
-            var result = await _accountDB.MarkEmailAsImportant(emailId);
-            return result;
-        }
-        public async Task<bool> DeleteEmail(string MessageId)
-        {
-            var result = await _accountDB.DeleteEmail(MessageId);
-            return result;
-        }
-        public async Task<InBoxViewModel> GetEmailDetails(string MessageId, long userId)
-        {
-            var result = await _accountDB.GetEmailDetail(MessageId, userId);
-            return result;
-        }
-        public async Task<unreadEmailCount> GetUnreadEmailCount(long mailUserId)
-        {
-            var result = await _accountDB.GetUnreadCountAsync(mailUserId);
-            return result;
-        }
-
-        public async Task<bool> SendEmailAsyc(ComposeViewModel emailData)
-        {
-            var dynamicMailRequest = new DynamicMailRequest
-            {
-                Sender = emailData.Sender,
-                SenderName = emailData.SenderName,
-                Recipient = emailData.To,
-                ccRecipient = emailData.Cc,
-                bccRecipient = emailData.Bcc,
-                Subject = emailData.Subject,
-                Body = emailData.Body,
-                Attachments = emailData.Attachments
-            };
-            var result = await _sendMail.SendDynamicEmailAsyc(dynamicMailRequest);
-            if (result.IsSuccess == true)
-            {
-                return true;
-            }
-            else
+            catch (NumberParseException)
             {
                 return false;
             }
         }
-
-        public async Task<SentBoxViewModel> GetSentboxDetails(string messageid, string email)
-        {
-			if (string.IsNullOrWhiteSpace(messageid))
-			{
-				throw new ArgumentException("Message ID cannot be empty", nameof(messageid));
-			}
-			if (string.IsNullOrWhiteSpace(email))
-			{
-				throw new ArgumentException("Email cannot be empty", nameof(email));
-			}
-
-			var userData = await _accountDB.GetUserData(email);
-			if (userData?.MailUserId == null)
-			{
-				throw new KeyNotFoundException($"User with email {email} not found or has no MailUserId");
-			}
-
-			var result = await _accountDB.GetSendMessage(messageid, userData.MailUserId.Value);
-			return result;
-        }
-        public async Task<FileStreamResult> GetAttachment(string messageid, string filename, string email )
-        {
-            var result = await _accountDB.GetUserData(email);
-            if (result.MailUserId == null)
-            {
-                throw new KeyNotFoundException($"User with email {email} not found or has no MailUserId");
-            }
-            var fileresult = await _accountDB.GetAttachment(messageid, filename, result.MailUserId.Value);
-            return fileresult;
-        }
-
     }
 }

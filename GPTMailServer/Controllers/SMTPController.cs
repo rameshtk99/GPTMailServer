@@ -1,353 +1,226 @@
-﻿using System.ComponentModel.DataAnnotations;
-using System.Management;
 using System.Net;
-using System.Net.Sockets;
 using System.Text;
-using GPTMailServer.Data.Repo;
 using GPTMailServer.Models;
-using GPTMailServer.Services;
-using GPTMailServer.Services.Account;
-using GPTMailServer.Services.Send;
+using GPTMailServer.Options;
+using GPTMailServer.Services.Mail;
+using GPTMailServer.Services.Security;
+using GPTMailServer.Text;
 using Microsoft.AspNetCore.Mvc;
-
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
+using MimeKit;
 
 namespace GPTMailServer.Controllers
 {
+    /// <summary>
+    /// The mail API used by other applications. Routes and request shapes are unchanged from the earlier version.
+    /// Calls need HTTP Basic credentials that match MailApi:Username and MailApi:Password in configuration.
+    /// </summary>
     [Route("api/mail")]
     [ApiController]
+    [IgnoreAntiforgeryToken]
+    [EnableRateLimiting(RateLimitPolicies.Api)]
     public class SMTPController : ControllerBase
     {
-
+        private readonly ApiCredentialValidator _credentials;
+        private readonly OutgoingMailService _outgoing;
+        private readonly InboundMailStore _inbound;
+        private readonly Data.Repositories.AccountRepository _accounts;
+        private readonly SmtpOptions _smtp;
         private readonly ILogger<SMTPController> _logger;
-        private readonly MailDataValidation _validate;
-        private readonly IConfiguration _config;
-        private readonly ReceiveMailInbox _mailInbox;
-        private readonly AccountService _accService;
-        private readonly LogWriter _log;
-        public SMTPController(ILogger<SMTPController> logger, MailDataValidation validate, IConfiguration config, ReceiveMailInbox mailInbox, AccountService accService, LogWriter log)
+
+        public SMTPController(
+            ApiCredentialValidator credentials,
+            OutgoingMailService outgoing,
+            InboundMailStore inbound,
+            Data.Repositories.AccountRepository accounts,
+            IOptions<SmtpOptions> smtp,
+            ILogger<SMTPController> logger)
         {
+            _credentials = credentials;
+            _outgoing = outgoing;
+            _inbound = inbound;
+            _accounts = accounts;
+            _smtp = smtp.Value;
             _logger = logger;
-            _validate = validate;
-            _config = config;
-            _mailInbox = mailInbox;
-            _accService = accService;
-            _log = log;
-        }
-
-        private bool IsAuthorized(HttpContext context)
-        {
-            _log.WriteLog("IsAuthorized called.");
-            foreach (var header in context.Request.Headers)
-            {
-                _log.WriteLog($"Header: {header.Key} = {header.Value}");
-            }
-
-            if (!context.Request.Headers.ContainsKey("Authorization"))
-            {
-                _log.WriteLog("!context.Request.Headers.ContainsKey(Authorization)");
-                return false;
-            }
-            var authHeader = context.Request.Headers["Authorization"].ToString();
-            if (!authHeader.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
-            {
-                _log.WriteLog("!authHeader.StartsWith(Basic', StringComparison.OrdinalIgnoreCase)");
-                return false;
-            }
-                
-
-            var encodedUsernamePassword = authHeader.Substring("Basic ".Length).Trim();
-            var decodedUsernamePassword = Encoding.UTF8.GetString(Convert.FromBase64String(encodedUsernamePassword));
-            var credentials = decodedUsernamePassword.Split(':', 2);
-
-            if (credentials.Length != 2)
-                return false;
-            
-            var result = _validate.CheckCredentials(credentials[0], credentials[1]);
-            if (result.Result == true)
-            {
-                return true;
-            }
-            else
-            {
-                _log.WriteLog("Credential not match.");
-                return false;
-            }
         }
 
         [HttpPost("sendmail")]
-        public async Task<IActionResult> SendMailAsync([FromBody] EmailRequest emailRequest)
+        public Task<IActionResult> SendMailAsync([FromBody] EmailRequest request, CancellationToken ct)
         {
-            if (!IsAuthorized(HttpContext))
-            {
-                return Unauthorized("Unauthorized Access.");
-            }
-            if (emailRequest == null)
-            {
-                return BadRequest("Invalid email request data.");
-            }
-
-            bool hasValidEmail = emailRequest.Recipient?.Any(recipient =>
-                        !string.IsNullOrWhiteSpace(recipient) && new EmailAddressAttribute().IsValid(recipient)) == true
-                    || emailRequest.ccRecipient?.Any(ccRecipient =>
-                        !string.IsNullOrWhiteSpace(ccRecipient) && new EmailAddressAttribute().IsValid(ccRecipient)) == true
-                    || emailRequest.bccRecipient?.Any(bccRecipient =>
-                        !string.IsNullOrWhiteSpace(bccRecipient) && new EmailAddressAttribute().IsValid(bccRecipient)) == true;
-            if (!hasValidEmail)
-            {
-                return BadRequest("Invalid Receiver Email Address.");
-            }
-            try
-            {
-                // Call the SendEmailAsync method
-                //var result = await _sendMail.SendEmailAsync(emailRequest);
-                var result = await _validate.ValidateMailDataAsync(emailRequest);
-                if (result.IsSuccess)
-                {
-                    //var recipients = emailRequest.Recipient ?? new List<string>();
-                    var recipients = (emailRequest.Recipient ?? Enumerable.Empty<string>())
-                    .Concat(emailRequest.ccRecipient ?? Enumerable.Empty<string>())
-                    .Concat(emailRequest.bccRecipient ?? Enumerable.Empty<string>())
-                    .ToList();
-                    _logger.LogInformation($"Email sent to {string.Join(", ", recipients)} successfully.");
-                    return Ok($"Email sent to {string.Join(", ", recipients)} successfully.");
-                }
-                else
-                {
-                    _logger.LogError($"Failed to send email: {result.Message}");
-                    return StatusCode(500, $"Failed to send email: {result.Message}");
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError($"General Error: {ex.Message}");
-                return StatusCode(500, $"Error Sending Mail: {ex.Message}");
-            }
+            return SendAsync(request.Sender, request.SenderName, request.Recipient, request.ccRecipient, request.bccRecipient,
+                request.Subject, request.Body, null, ct);
         }
 
         [HttpPost("sendSingleMail")]
-        public async Task<IActionResult> SendSingleMailAsync([FromBody] SingleMailRequest emailRequest)
+        public Task<IActionResult> SendSingleMailAsync([FromBody] SingleMailRequest request, CancellationToken ct)
         {
-            if (!IsAuthorized(HttpContext))
-            {
-                return Unauthorized("Unauthorized Access.");
-            }
-            if (emailRequest == null)
-            {
-                return BadRequest("Invalid email request data.");
-            }
-
-            new SingleMailRequest
-            {
-                Sender = emailRequest.Sender?.ToString(),
-                Recipient = emailRequest.Recipient?.ToString(),
-                SenderName = emailRequest.Sender?.ToString(),
-                ccRecipient = emailRequest.ccRecipient?.ToString(),
-                bccRecipient = emailRequest.bccRecipient?.ToString(),
-                Subject = emailRequest.Subject?.ToString(),
-                Body = emailRequest.Body?.ToString()
-            };
-
-            if (emailRequest.Sender == null)
-            {
-                var configDetails= _config.GetSection("SMTP");
-                var senderid = configDetails["DefaultSenderId"];
-                emailRequest.Sender = senderid;
-            }
-
-            bool hasValidEmail = !string.IsNullOrWhiteSpace(emailRequest.Recipient) && new EmailAddressAttribute().IsValid(emailRequest.Recipient)
-                  || !string.IsNullOrWhiteSpace(emailRequest.ccRecipient) && new EmailAddressAttribute().IsValid(emailRequest.ccRecipient)
-                  || !string.IsNullOrWhiteSpace(emailRequest.bccRecipient) && new EmailAddressAttribute().IsValid(emailRequest.bccRecipient);
-
-            if (!hasValidEmail)
-            {
-                return BadRequest("Invalid Receiver Email Address.");
-            }
-
-            bool hasValidData = !string.IsNullOrWhiteSpace(emailRequest.Subject) || !string.IsNullOrWhiteSpace(emailRequest.Body);
-            if (!hasValidData) 
-            {
-                return BadRequest("Blank Data can not be sent. Subject or Body message required.");
-            }
-
-            if (emailRequest.SenderName == null)
-            {
-                emailRequest.SenderName = "";
-            }
-            if (emailRequest.Subject == null)
-            {
-                emailRequest.Subject = "";
-            }
-            if (emailRequest.Body == null)
-            {
-                emailRequest.Body = "";
-            }
-
-            try
-            {
-                var result = await _validate.SendSingleMail(emailRequest);
-                if (result.IsSuccess)
-                {
-                    _logger.LogInformation($"Email sent to {emailRequest.Recipient} successfully.");
-                    return Ok($"Email sent to {emailRequest.Recipient} successfully.");
-                }
-                else
-                {
-                    _logger.LogError($"Failed to send email: {result.Message}");
-                    return StatusCode(500, $"Failed to send email: {result.Message}");
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError($"General Error: {ex.Message}");
-                return StatusCode(500, $"Error Sending Mail: {ex.Message}");
-            }
+            return SendAsync(request.Sender, request.SenderName, One(request.Recipient), One(request.ccRecipient), One(request.bccRecipient),
+                request.Subject, request.Body, null, ct);
         }
 
         [HttpPost("sendDynamicMail")]
-        public async Task<IActionResult> SendDynamicMailAsync([FromBody] DynamicMailRequest emailRequest)
+        [Consumes("application/json")]
+        public Task<IActionResult> SendDynamicMailAsync([FromBody] DynamicMailRequest request, CancellationToken ct)
         {
-            if (!IsAuthorized(HttpContext))
-            {
-                return Unauthorized("Unauthorized Access.");
-            }
-            if (emailRequest == null)
-            {
-                return BadRequest("Invalid email request data.");
-            }
-
-            new DynamicMailRequest
-            {
-                Sender = emailRequest.Sender?.ToString(),
-                Recipient = emailRequest.Recipient?.ToList(),
-                SenderName = emailRequest.Sender?.ToString(),
-                ccRecipient = emailRequest.ccRecipient?.ToList(),
-                bccRecipient = emailRequest.bccRecipient?.ToList(),
-                Subject = emailRequest.Subject?.ToString(),
-                Body = emailRequest.Body?.ToString()
-            };
-
-            if (string.IsNullOrEmpty(emailRequest.Sender))
-            {
-                var configDetails = _config.GetSection("SMTP");
-                var senderid = configDetails["DefaultSenderId"];
-                emailRequest.Sender = senderid;
-            }
-
-            bool hasValidEmail = (emailRequest.Recipient != null && emailRequest.Recipient.Any(r => new EmailAddressAttribute().IsValid(r)))
-                  || (emailRequest.ccRecipient != null && emailRequest.ccRecipient.Any(c => new EmailAddressAttribute().IsValid(c)))
-                  || (emailRequest.bccRecipient != null && emailRequest.bccRecipient.Any(b => new EmailAddressAttribute().IsValid(b)));
-
-            if (!hasValidEmail)
-            {
-                return BadRequest("Invalid Receiver Email Address.");
-            }
-
-            bool hasValidData = !string.IsNullOrWhiteSpace(emailRequest.Subject) || !string.IsNullOrWhiteSpace(emailRequest.Body);
-            if (!hasValidData)
-            {
-                return BadRequest("Blank Data can not be sent. Subject or Body message required.");
-            }
-
-            if (emailRequest.SenderName == null)
-            {
-                emailRequest.SenderName = "";
-            }
-            if (emailRequest.Subject == null)
-            {
-                emailRequest.Subject = "";
-            }
-            if (emailRequest.Body == null)
-            {
-                emailRequest.Body = "";
-            }
-
-            try
-            {
-                var result = await _validate.ValidateDynamicMailDataAsync(emailRequest);
-                if (result.IsSuccess)
-                {
-                    var recipients = (emailRequest.Recipient ?? Enumerable.Empty<string>())
-                    .Concat(emailRequest.ccRecipient ?? Enumerable.Empty<string>())
-                    .Concat(emailRequest.bccRecipient ?? Enumerable.Empty<string>())
-                    .ToList();
-                    _logger.LogInformation($"Email sent to {string.Join(", ", recipients)} successfully.");
-                    return Ok($"Email sent to {string.Join(", ", recipients)} successfully.");
-                }
-                else
-                {
-                    _logger.LogError($"Failed to send email: {result.Message}");
-                    return StatusCode(500, $"Failed to send email: {result.Message}");
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError($"General Error: {ex.Message}");
-                return StatusCode(500, $"Error Sending Mail: {ex.Message}");
-            }
+            return SendAsync(request.Sender, request.SenderName?.ToString(), request.Recipient, request.ccRecipient, request.bccRecipient,
+                request.Subject, request.Body, null, ct);
         }
 
-        [HttpPost("inbox")]
-        public async Task<IActionResult> Post([FromBody] EmailStorageRequest emailRequest)
+        /// <summary>Same as sendDynamicMail, sent as multipart/form-data so files can be attached.</summary>
+        [HttpPost("sendDynamicMail")]
+        [Consumes("multipart/form-data")]
+        [RequestSizeLimit(30 * 1024 * 1024)]
+        public Task<IActionResult> SendDynamicMailFormAsync([FromForm] DynamicMailForm request, CancellationToken ct)
         {
-            // Check if request is from localhost
-            var remoteIp = HttpContext.Connection.RemoteIpAddress;
+            return SendAsync(request.Sender, request.SenderName, Split(request.Recipient), Split(request.ccRecipient), Split(request.bccRecipient),
+                request.Subject, request.Body, request.Attachments, ct);
+        }
 
-            if (remoteIp == null || (IsLocalRequest(remoteIp)== false))
+        /// <summary>
+        /// Stores a raw message for local recipients. Kept for compatibility; the built-in SMTP server no longer needs it.
+        /// Only callers on this machine with valid API credentials may use it.
+        /// </summary>
+        [HttpPost("inbox")]
+        public async Task<IActionResult> Post([FromBody] EmailStorageRequest request, CancellationToken ct)
+        {
+            var remoteIp = HttpContext.Connection.RemoteIpAddress;
+            if (remoteIp == null || !IPAddress.IsLoopback(remoteIp))
             {
                 return StatusCode(StatusCodes.Status403Forbidden, "Access denied.");
             }
 
+            if (!_credentials.IsAuthorized(Request.Headers.Authorization))
+            {
+                return Unauthorized("Unauthorized Access.");
+            }
+
+            if (string.IsNullOrWhiteSpace(request.From))
+                return BadRequest("Sender address is required");
+            if (string.IsNullOrWhiteSpace(request.Recipients))
+                return BadRequest("At least one recipient is required");
+            if (string.IsNullOrWhiteSpace(request.EmailData))
+                return BadRequest("Email content is required");
+
+            var recipients = request.Recipients.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+            if (recipients.Any(r => !Services.Smtp.SmtpSession.IsValidMailbox(r)))
+                return BadRequest("Invalid Receiver Email Address.");
+
             try
             {
-                // Validate the request
-                if (string.IsNullOrEmpty(emailRequest.From))
-                    return BadRequest("Sender address is required");
-
-                if (emailRequest.Recipients == null)
-                    return BadRequest("At least one recipient is required");
-
-                if (string.IsNullOrEmpty(emailRequest.EmailData))
-                    return BadRequest("Email content is required");
-
-                var isvalid = await _accService.isValidEmail(emailRequest.Recipients) ;
-                if (!isvalid)
-                {
-                    return BadRequest("Invalid Receiver Email Address.");
-                }
-
-                // Process the email (save to database, etc.)
-                var result = await _mailInbox.StoreEmail(emailRequest);
-
-                if (result.IsSuccess == true)
-                {
-                    return Ok(new { message = "Email stored successfully" });
-                }
-                else
-                {
-                    return StatusCode(500, "Failed to store email");
-                }
+                var result = await _inbound.DeliverToLocalAsync(recipients, Encoding.UTF8.GetBytes(request.EmailData), request.From, spam: false, ct);
+                return result.Delivered.Count > 0
+                    ? Ok(new { message = "Email stored successfully" })
+                    : StatusCode(500, "Failed to store email");
             }
-            catch (Exception ex)
+            catch (FormatException)
             {
-                return StatusCode(500, $"Internal server error: {ex.Message}");
+                return BadRequest("Email content is not a valid message.");
             }
         }
 
-        bool IsLocalRequest(IPAddress remoteIp)
+        private async Task<IActionResult> SendAsync(
+            string? sender, string? senderName, List<string>? to, List<string>? cc, List<string>? bcc,
+            string? subject, string? body, List<IFormFile>? files, CancellationToken ct)
         {
-            // Allow loopback (localhost)
-            if (IPAddress.IsLoopback(remoteIp))
-                return true;
+            if (!_credentials.IsAuthorized(Request.Headers.Authorization))
+            {
+                return Unauthorized("Unauthorized Access.");
+            }
 
-            byte[] ipBytes = remoteIp.GetAddressBytes();
+            var from = string.IsNullOrWhiteSpace(sender) ? _smtp.DefaultSenderId : sender.Trim();
+            if (string.IsNullOrWhiteSpace(from) || !Services.Smtp.SmtpSession.IsValidMailbox(from))
+            {
+                return BadRequest("Invalid Sender Email Address.");
+            }
 
-            // Check if IP is in private ranges
-            var localIps = Dns.GetHostAddresses(Dns.GetHostName())
-                      .Where(ip => ip.AddressFamily == AddressFamily.InterNetwork || ip.AddressFamily == AddressFamily.InterNetworkV6)
-                      .ToList();
+            if (!TryAddresses(to, out var toList) || !TryAddresses(cc, out var ccList) || !TryAddresses(bcc, out var bccList)
+                || toList.Count + ccList.Count + bccList.Count == 0)
+            {
+                return BadRequest("Invalid Receiver Email Address.");
+            }
 
-            return localIps.Contains(remoteIp);
+            if (string.IsNullOrWhiteSpace(subject) && string.IsNullOrWhiteSpace(body))
+            {
+                return BadRequest("Blank Data can not be sent. Subject or Body message required.");
+            }
+
+            var senderUser = await _accounts.FindActiveByEmailAsync(from, ct);
+            var isHtml = body != null && body.Contains('<') && body.Contains('>');
+            var html = isHtml ? HtmlText.SanitizeComposeHtml(body) : null;
+
+            try
+            {
+                var result = await _outgoing.SendAsync(new OutgoingMail
+                {
+                    SenderUserId = senderUser?.mailuserid,
+                    From = new MailboxAddress(string.IsNullOrWhiteSpace(senderName) ? senderUser?.fullname ?? string.Empty : senderName.Trim(), from),
+                    To = toList,
+                    Cc = ccList,
+                    Bcc = bccList,
+                    Subject = subject?.Trim(),
+                    HtmlBody = html,
+                    TextBody = isHtml ? null : body ?? string.Empty,
+                    Attachments = (files ?? new List<IFormFile>()).Where(f => f.Length > 0).Select(f => new OutgoingAttachment
+                    {
+                        FileName = f.FileName,
+                        ContentType = string.IsNullOrWhiteSpace(f.ContentType) ? "application/octet-stream" : f.ContentType,
+                        OpenAsync = _ => Task.FromResult(f.OpenReadStream())
+                    }).ToList()
+                }, ct);
+
+                if (!result.Success)
+                {
+                    return BadRequest(result.Error);
+                }
+
+                var all = toList.Concat(ccList).Concat(bccList).Select(a => a.Address);
+                return Ok($"Email sent to {string.Join(", ", all)} successfully.");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "API send failed");
+                return StatusCode(500, "Error Sending Mail. See the server log for details.");
+            }
         }
 
+        private static bool TryAddresses(List<string>? input, out List<MailboxAddress> result)
+        {
+            var list = new List<MailboxAddress>();
+            result = list;
+            foreach (var value in input ?? new List<string>())
+            {
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    continue;
+                }
+
+                if (!MailboxService.TryParseAddresses(value, out var parsed, out _))
+                {
+                    return false;
+                }
+
+                list.AddRange(parsed.Where(p => !list.Any(r => r.Address.Equals(p.Address, StringComparison.OrdinalIgnoreCase))));
+            }
+
+            return true;
+        }
+
+        private static List<string>? One(string? value) => string.IsNullOrWhiteSpace(value) ? null : new List<string> { value };
+
+        private static List<string>? Split(List<string>? values) => values;
+    }
+
+    /// <summary>Form-data version of DynamicMailRequest. Repeat a field (or separate with commas) for several recipients.</summary>
+    public class DynamicMailForm
+    {
+        public string? Sender { get; set; }
+        public string? SenderName { get; set; }
+        public List<string>? Recipient { get; set; }
+        public List<string>? ccRecipient { get; set; }
+        public List<string>? bccRecipient { get; set; }
+        public string? Subject { get; set; }
+        public string? Body { get; set; }
+        public List<IFormFile>? Attachments { get; set; }
     }
 }

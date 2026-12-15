@@ -361,3 +361,7 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Mail store created by the app at run time (attachments, raw messages)
+GPTMailServer/App_Data/
+# Certificates and keys must never be committed
+*.pfx

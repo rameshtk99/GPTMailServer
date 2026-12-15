@@ -1,12 +1,17 @@
-﻿using GPTMailServer.Data;
-using GPTMailServer.Data.Repo;
-using GPTMailServer.Services;
+using System.Threading.RateLimiting;
+using GPTMailServer.Controllers;
+using GPTMailServer.Data;
+using GPTMailServer.Data.Migrations;
+using GPTMailServer.Data.Repositories;
+using GPTMailServer.Options;
 using GPTMailServer.Services.Account;
-using GPTMailServer.Services.Receive;
-using GPTMailServer.Services.Send;
-using GPTMailServer.Services.SMTPServer;
+using GPTMailServer.Services.Delivery;
+using GPTMailServer.Services.Mail;
+using GPTMailServer.Services.Security;
+using GPTMailServer.Services.Smtp;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace GPTMailServer
@@ -16,105 +21,164 @@ namespace GPTMailServer
         public static async Task Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
-
-            // Add services to the container
-            builder.Services.AddRazorPages();
-            builder.Services.AddControllersWithViews();
-            builder.Services.AddControllers();
-
-            // Register application services
-            builder.Services.AddScoped<SendMail>();
-            builder.Services.AddScoped<MailDataValidation>();
-            builder.Services.AddScoped<ReceiveMailValidation>();
-            builder.Services.AddScoped<KeySignManager>();
-            builder.Services.AddScoped<AccountService>();
-            builder.Services.AddScoped<AccountDB>();
-            builder.Services.AddScoped<Encryption>();
-            builder.Services.AddScoped<LargeObjectService>();
-            builder.Services.AddScoped<ReceiveMailInbox>();
-            builder.Services.AddScoped<LogWriter>();
-            builder.Services.AddHttpContextAccessor();
-
-            // Add SMTP background service
-            builder.Services.AddHostedService<SmtpServerBackgroundService>();
-
-            // Fix: Create LocalSmtpServer with a factory that gets services from the right scope
-            builder.Services.AddSingleton<LocalSmtpServer>(provider =>
-            {
-                using var scope = provider.CreateScope();
-                var receiveMailValidation = scope.ServiceProvider.GetRequiredService<ReceiveMailValidation>();
-                var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
-                var logWriter = scope.ServiceProvider.GetRequiredService<LogWriter>();
-                var mailDataValidation = scope.ServiceProvider.GetRequiredService<MailDataValidation>();
-                return new LocalSmtpServer(receiveMailValidation, configuration, logWriter, mailDataValidation);
-            });
-
-            // connect the database
-            try
-            {
-                builder.Services.AddDbContext<MailDbContext>(options =>
-                    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
-                Console.WriteLine("Database connection established successfully.");
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Failed to connect to the database: {ex.Message}");
-            }
-
-
-
-            builder.Services.AddSession(options =>
-            {
-                options.IdleTimeout = TimeSpan.FromMinutes(15);
-                options.Cookie.HttpOnly = true;
-                options.Cookie.IsEssential = true;
-            });
-
-            builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-                .AddCookie(options =>
-                {
-                    options.ExpireTimeSpan = TimeSpan.FromMinutes(15);
-                    options.SlidingExpiration = true;
-                    options.LoginPath = "/Account/Login";
-                    options.AccessDeniedPath = "/Account/AccessDenied";
-                });
-
-            // Configure Kestrel server options
-            builder.WebHost.ConfigureKestrel(serverOptions =>
-            {
-                serverOptions.Limits.MaxRequestBodySize = 25 * 1024 * 1024; // 25MB
-            });
-
-            // Configure Form options
-            builder.Services.Configure<FormOptions>(options =>
-            {
-                options.MultipartBodyLengthLimit = 25 * 1024 * 1024; // 25MB
-            });
-
+            ConfigureServices(builder);
 
             var app = builder.Build();
+            await MigrateDatabaseAsync(app);
+            ConfigurePipeline(app);
 
-            // Configure the HTTP request pipeline.
+            await app.RunAsync();
+        }
+
+        public static void ConfigureServices(WebApplicationBuilder builder)
+        {
+            var services = builder.Services;
+            var configuration = builder.Configuration;
+
+            services.Configure<SmtpOptions>(configuration.GetSection(SmtpOptions.SectionName));
+            services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.SectionName));
+            services.Configure<MailApiOptions>(configuration.GetSection(MailApiOptions.SectionName));
+            services.Configure<DeliveryOptions>(configuration.GetSection(DeliveryOptions.SectionName));
+
+            var connectionString = configuration.GetConnectionString("DefaultConnection");
+            if (string.IsNullOrWhiteSpace(connectionString))
+            {
+                throw new InvalidOperationException(
+                    "ConnectionStrings:DefaultConnection is not set. Put it in user secrets or the environment variable ConnectionStrings__DefaultConnection.");
+            }
+
+            services.AddDbContext<MailDbContext>(options =>
+                options.UseNpgsql(connectionString, npgsql => npgsql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)));
+
+            services.AddMemoryCache();
+            services.AddHttpContextAccessor();
+            services.AddControllersWithViews(options =>
+            {
+                // Every form post from the web pages must carry the anti-forgery token (CSRF protection).
+                options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
+            });
+            services.AddAntiforgery(options =>
+            {
+                options.HeaderName = "RequestVerificationToken";
+                options.Cookie.HttpOnly = true;
+                options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+                options.Cookie.SameSite = SameSiteMode.Strict;
+            });
+
+            // Repositories
+            services.AddScoped<AccountRepository>();
+            services.AddScoped<MailboxRepository>();
+            services.AddScoped<OutboundQueueRepository>();
+
+            // Mail services
+            services.AddSingleton<AttachmentStore>();
+            services.AddSingleton<DkimSigningService>();
+            services.AddSingleton<ApiCredentialValidator>();
+            services.AddScoped<LocalDomainService>();
+            services.AddScoped<AccountService>();
+            services.AddScoped<InboundMailStore>();
+            services.AddScoped<OutgoingMailService>();
+            services.AddScoped<MailboxService>();
+            services.AddScoped<BounceService>();
+
+            // Built-in SMTP server (receiving) and delivery queue (sending)
+            services.AddSingleton<IDnsQuery, DnsQuery>();
+            services.AddSingleton<ISpfValidator, SpfValidator>();
+            services.AddSingleton<IMxResolver, MxResolver>();
+            services.AddSingleton<IRemoteDeliveryAgent, RemoteDeliveryAgent>();
+            services.AddSingleton<IInboundMailHandler, ScopedInboundMailHandler>();
+            services.AddSingleton<SmtpServerHost>();
+            services.AddHostedService(sp => sp.GetRequiredService<SmtpServerHost>());
+            services.AddSingleton<OutboundDeliveryWorker>();
+            services.AddHostedService(sp => sp.GetRequiredService<OutboundDeliveryWorker>());
+
+            services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+                .AddCookie(options =>
+                {
+                    options.Cookie.Name = "GPTMail.Auth";
+                    options.Cookie.HttpOnly = true;
+                    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+                    options.Cookie.SameSite = SameSiteMode.Lax;
+                    options.ExpireTimeSpan = TimeSpan.FromMinutes(60);
+                    options.SlidingExpiration = true;
+                    options.LoginPath = "/Account/Login";
+                    options.LogoutPath = "/Account/Logout";
+                    options.AccessDeniedPath = "/Account/AccessDenied";
+                    options.Events.OnRedirectToLogin = context =>
+                    {
+                        // Background calls from the page get 401 instead of the login page's HTML.
+                        if (context.Request.Headers.XRequestedWith == "XMLHttpRequest")
+                        {
+                            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                            return Task.CompletedTask;
+                        }
+
+                        context.Response.Redirect(context.RedirectUri);
+                        return Task.CompletedTask;
+                    };
+                });
+            services.AddAuthorization();
+
+            services.AddRateLimiter(options =>
+            {
+                options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+                options.AddPolicy(RateLimitPolicies.SignIn, context => RateLimitPartition.GetFixedWindowLimiter(
+                    context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+                options.AddPolicy(RateLimitPolicies.Api, context => RateLimitPartition.GetFixedWindowLimiter(
+                    context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+            });
+
+            builder.WebHost.ConfigureKestrel(options =>
+            {
+                options.Limits.MaxRequestBodySize = 30 * 1024 * 1024;
+            });
+            services.Configure<FormOptions>(options =>
+            {
+                options.MultipartBodyLengthLimit = 30 * 1024 * 1024;
+            });
+        }
+
+        public static async Task MigrateDatabaseAsync(WebApplication app)
+        {
+            var connectionString = app.Configuration.GetConnectionString("DefaultConnection")!;
+            var migrator = new SchemaMigrator(connectionString, app.Services.GetRequiredService<ILogger<SchemaMigrator>>());
+            await migrator.MigrateAsync();
+        }
+
+        public static void ConfigurePipeline(WebApplication app)
+        {
             if (!app.Environment.IsDevelopment())
             {
                 app.UseExceptionHandler("/Home/Error");
                 app.UseHsts();
             }
 
+            app.Use(async (context, next) =>
+            {
+                var headers = context.Response.Headers;
+                headers["X-Content-Type-Options"] = "nosniff";
+                headers["Referrer-Policy"] = "same-origin";
+                if (!headers.ContainsKey("Content-Security-Policy"))
+                {
+                    headers["X-Frame-Options"] = "SAMEORIGIN";
+                }
+
+                await next();
+            });
+
             app.UseHttpsRedirection();
             app.UseStaticFiles();
             app.UseRouting();
+            app.UseRateLimiter();
             app.UseAuthentication();
             app.UseAuthorization();
-            app.UseSession();
 
-            app.MapRazorPages();
             app.MapControllers();
             app.MapControllerRoute(
                 name: "default",
                 pattern: "{controller=Home}/{action=Index}/{id?}");
-
-            await app.RunAsync();
         }
     }
 }

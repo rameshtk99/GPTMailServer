@@ -48,14 +48,14 @@ CREATE INDEX IF NOT EXISTS idx_inbox_mailuser_received ON Inbox(MailUserId, Rece
 DO $$ 
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns 
-                   WHERE table_name='inbox' AND column_name='IsDeleted') THEN
+                   WHERE table_name='inbox' AND column_name='isdeleted') THEN
         ALTER TABLE inbox ADD COLUMN IsDeleted BOOLEAN DEFAULT FALSE;
     END IF;
 END $$;
 DO $$ 
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns 
-                   WHERE table_name='inbox' AND column_name='IsTrash') THEN
+                   WHERE table_name='inbox' AND column_name='istrash') THEN
         ALTER TABLE inbox ADD COLUMN IsTrash BOOLEAN DEFAULT FALSE;
     END IF;
 END $$;

@@ -1,0 +1,28 @@
+@model GPTMailServer.Views.Shared.Components.FolderNavModel
+@{
+    var items = new (MailboxFolder Folder, string Action, string Label, string Icon, int Count, bool Bold)[]
+    {
+        (MailboxFolder.Inbox, "Index", "Inbox", "inbox", Model.Counts.InboxUnread, true),
+        (MailboxFolder.Starred, "Starred", "Starred", "star_border", 0, false),
+        (MailboxFolder.Sent, "Sent", "Sent", "send", 0, false),
+        (MailboxFolder.Drafts, "Drafts", "Drafts", "draft", Model.Counts.Drafts, true),
+        (MailboxFolder.Spam, "Spam", "Spam", "report", Model.Counts.SpamUnread, true),
+        (MailboxFolder.Trash, "Trash", "Trash", "delete", 0, false)
+    };
+}
+<nav class="folders" aria-label="Folders">
+    <ul>
+        @foreach (var item in items)
+        {
+            var active = Model.Active == item.Folder;
+            <li>
+                <a class="folder @(active ? "active" : null) @(item.Bold && item.Count > 0 ? "has-unread" : null)"
+                   asp-controller="Home" asp-action="@item.Action" aria-current="@(active ? "page" : null)" data-folder="@item.Folder">
+                    @Icons.Get(item.Icon, 20)
+                    <span class="folder-name">@item.Label</span>
+                    <span class="folder-count" data-count-for="@item.Folder">@(item.Count > 0 ? item.Count.ToString() : "")</span>
+                </a>
+            </li>
+        }
+    </ul>
+</nav>

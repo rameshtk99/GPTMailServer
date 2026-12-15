@@ -1,15 +1,15 @@
-﻿using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
-using Npgsql;
+using System.ComponentModel.DataAnnotations;
 
 namespace GPTMailServer.Models
 {
+    /// <summary>
+    /// Database entities. Column names are the lower-case property names (see MailDbContext),
+    /// which matches the tables created by Database/Database Query.sql and the startup migrations.
+    /// </summary>
     public class MailDbModel
     {
         public class MailUser
         {
-            [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
-            [Column(TypeName = "bigserial")]
             public long mailuserid { get; set; }
             public required string fullname { get; set; }
             public char gender { get; set; }
@@ -24,20 +24,6 @@ namespace GPTMailServer.Models
             public bool isactive { get; set; } = true;
             public bool isdelete { get; set; } = false;
         }
-        public class UserData
-        {
-            public long? MailUserId { get; set; }
-            public string? EmailAddress { get; set; } 
-
-        }
-
-        public class loginViewData
-        { 
-            public long MailUserId { get; set; }
-            public required string EmailAddress { get; set; }
-            public required string FullName { get; set; }
-
-        }
 
         public class DomainList
         {
@@ -48,8 +34,6 @@ namespace GPTMailServer.Models
             public bool IsDelete { get; set; } = false;
         }
 
-        
-
         public class Inbox
         {
             public long inboxid { get; set; }
@@ -58,18 +42,20 @@ namespace GPTMailServer.Models
             public string? sendername { get; set; }
             public string? subject { get; set; }
             public string? body { get; set; }
+            public string? htmlbody { get; set; }
+            public string? rawpath { get; set; }
             public bool isread { get; set; } = false;
             public bool isstarred { get; set; } = false;
             public bool isimportant { get; set; } = false;
             public bool istrash { get; set; } = false;
             public bool isdeleted { get; set; } = false;
             public bool hasattachments { get; set; } = false;
-            public DateTime receivedat { get; set; } 
-            public List<string> labels { get; set; } = new List<string>();
+            public DateTime receivedat { get; set; }
+            public List<string>? labels { get; set; } = new List<string>();
             public required string messageid { get; set; }
             public string? inreplyto { get; set; }
             public string? threadid { get; set; }
-            public Dictionary<string, string> headers { get; set; } = new Dictionary<string, string>();
+            public Dictionary<string, string>? headers { get; set; } = new Dictionary<string, string>();
             public List<InboxAttachment> attachments { get; set; } = new List<InboxAttachment>();
         }
 
@@ -86,7 +72,6 @@ namespace GPTMailServer.Models
             public string? hashsha256 { get; set; }
             public bool isinline { get; set; } = false;
             public string? contentid { get; set; }
-
         }
 
         public class SentBox
@@ -95,15 +80,17 @@ namespace GPTMailServer.Models
             public long mailuserid { get; set; }
             public string? subject { get; set; }
             public string? body { get; set; }
+            public string? htmlbody { get; set; }
             public DateTime sentat { get; set; } = DateTime.UtcNow;
             public bool isstarred { get; set; } = false;
             public bool isimportant { get; set; } = false;
             public bool hasattachments { get; set; } = false;
-            public List<string> labels { get; set; } = new List<string>();
+            public bool isdelete { get; set; } = false;
+            public List<string>? labels { get; set; } = new List<string>();
             public required string messageid { get; set; }
             public string? inreplyto { get; set; }
-            public string ?threadid { get; set; }
-            public Dictionary<string, string> headers { get; set; } = new Dictionary<string, string>();
+            public string? threadid { get; set; }
+            public Dictionary<string, string>? headers { get; set; } = new Dictionary<string, string>();
             public string deliverystatus { get; set; } = "sent";
 
             public List<SentBoxRecipient> Recipients { get; set; } = new List<SentBoxRecipient>();
@@ -147,11 +134,11 @@ namespace GPTMailServer.Models
             public bool IsStarred { get; set; } = false;
             public bool IsImportant { get; set; } = false;
             public bool HasAttachments { get; set; } = false;
-            public List<string> Labels { get; set; } = new List<string>();
+            public List<string>? Labels { get; set; } = new List<string>();
             public string? MessageId { get; set; }
             public string? InReplyTo { get; set; }
             public string? ThreadId { get; set; }
-            public Dictionary<string, string> Headers { get; set; } = new Dictionary<string, string>();
+            public Dictionary<string, string>? Headers { get; set; } = new Dictionary<string, string>();
             public string Status { get; set; } = "Que";
 
             public List<DraftsBoxRecipient> Recipients { get; set; } = new List<DraftsBoxRecipient>();
@@ -165,7 +152,7 @@ namespace GPTMailServer.Models
             public required string Email { get; set; }
             public string? Name { get; set; }
             public required string Type { get; set; } // "to", "cc", or "bcc"
-            public string DeliveryStatus { get; set; } = "sent";
+            public string DeliveryStatus { get; set; } = "draft";
             public bool ReadReceipt { get; set; } = false;
             public DateTime? ReadAt { get; set; }
         }
@@ -184,6 +171,40 @@ namespace GPTMailServer.Models
             public bool IsInline { get; set; } = false;
             public string? ContentId { get; set; }
         }
+
+        /// <summary>A message waiting in the built-in delivery queue (raw, already DKIM-signed).</summary>
+        public class OutboundMessage
+        {
+            public long outboundmessageid { get; set; }
+            public long? sentboxid { get; set; }
+            public required string mailfrom { get; set; }
+            public required byte[] rawmessage { get; set; }
+            public DateTime createdat { get; set; } = DateTime.UtcNow;
+            public List<OutboundRecipient> Recipients { get; set; } = new List<OutboundRecipient>();
+        }
+
+        /// <summary>One envelope recipient of a queued message and its delivery state.</summary>
+        public class OutboundRecipient
+        {
+            public long outboundrecipientid { get; set; }
+            public long outboundmessageid { get; set; }
+            public required string address { get; set; }
+            public required string domain { get; set; }
+            public string status { get; set; } = OutboundStatus.Pending;
+            public int attempts { get; set; }
+            public DateTime nextattemptat { get; set; } = DateTime.UtcNow;
+            public DateTime? lastattemptat { get; set; }
+            public string? lasterror { get; set; }
+            public DateTime? lockeduntil { get; set; }
+
+            public OutboundMessage? Message { get; set; }
+        }
+
+        public static class OutboundStatus
+        {
+            public const string Pending = "pending";
+            public const string Sent = "sent";
+            public const string Failed = "failed";
+        }
     }
-    
 }

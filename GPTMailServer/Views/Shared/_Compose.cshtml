@@ -1,0 +1,52 @@
+<section class="compose" id="compose" role="dialog" aria-labelledby="compose-title" hidden>
+    <form id="compose-form" autocomplete="off" novalidate>
+        <input type="hidden" name="DraftId" id="compose-draft-id" />
+        <input type="hidden" name="InReplyTo" id="compose-in-reply-to" />
+        <header class="compose-head">
+            <span id="compose-title">New Message</span>
+            <span class="compose-saved" id="compose-saved" aria-live="polite"></span>
+            <button type="button" class="icon-btn small" data-compose-cmd="minimize" title="Minimize" aria-label="Minimize">@Icons.Get("minimize", 18)</button>
+            <button type="button" class="icon-btn small" data-compose-cmd="maximize" title="Full screen" aria-label="Full screen">@Icons.Get("open_full", 18)</button>
+            <button type="button" class="icon-btn small" data-compose-cmd="close" title="Save &amp; close" aria-label="Save and close">@Icons.Get("close", 18)</button>
+        </header>
+        <div class="compose-fields">
+            <div class="compose-row">
+                <label for="compose-to">To</label>
+                <input type="text" id="compose-to" name="To" multiple maxlength="4000" autocomplete="email" />
+                <button type="button" class="link-btn" id="compose-show-cc">Cc Bcc</button>
+            </div>
+            <div class="compose-row" id="compose-cc-row" hidden>
+                <label for="compose-cc">Cc</label>
+                <input type="text" id="compose-cc" name="Cc" maxlength="4000" />
+            </div>
+            <div class="compose-row" id="compose-bcc-row" hidden>
+                <label for="compose-bcc">Bcc</label>
+                <input type="text" id="compose-bcc" name="Bcc" maxlength="4000" />
+            </div>
+            <div class="compose-row">
+                <input type="text" id="compose-subject" name="Subject" placeholder="Subject" aria-label="Subject" maxlength="500" />
+            </div>
+        </div>
+        <div class="compose-editor" id="compose-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message body"></div>
+        <ul class="compose-attachments" id="compose-attachments"></ul>
+        <div class="compose-format" id="compose-format" role="toolbar" aria-label="Formatting">
+            <button type="button" class="icon-btn small" data-format="bold" title="Bold" aria-label="Bold">@Icons.Get("format_bold", 18)</button>
+            <button type="button" class="icon-btn small" data-format="italic" title="Italic" aria-label="Italic">@Icons.Get("format_italic", 18)</button>
+            <button type="button" class="icon-btn small" data-format="underline" title="Underline" aria-label="Underline">@Icons.Get("format_underlined", 18)</button>
+            <button type="button" class="icon-btn small" data-format="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list">@Icons.Get("format_list", 18)</button>
+            <button type="button" class="icon-btn small" data-format="createLink" title="Insert link" aria-label="Insert link">@Icons.Get("link", 18)</button>
+        </div>
+        <footer class="compose-foot">
+            <button type="submit" class="btn btn-primary" id="compose-send">Send</button>
+            <button type="button" class="icon-btn" data-compose-cmd="format" title="Formatting options" aria-label="Formatting options">
+                <span class="format-a">A</span>
+            </button>
+            <label class="icon-btn" title="Attach files" aria-label="Attach files">
+                @Icons.Get("attach")
+                <input type="file" id="compose-files" multiple hidden />
+            </label>
+            <span class="toolbar-spacer"></span>
+            <button type="button" class="icon-btn" data-compose-cmd="discard" title="Discard draft" aria-label="Discard draft">@Icons.Get("delete")</button>
+        </footer>
+    </form>
+</section>

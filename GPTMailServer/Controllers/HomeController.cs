@@ -1,521 +1,257 @@
+using System.Diagnostics;
+using GPTMailServer.Data.Repositories;
+using GPTMailServer.Infrastructure;
 using GPTMailServer.Models;
-using GPTMailServer.Services.Account;
-using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Authentication;
+using GPTMailServer.Models.ViewModel;
+using GPTMailServer.Services.Mail;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Diagnostics;
-using System.Security.Claims;
-using static GPTMailServer.Models.ViewModel.AccountViewModel;
-using GPTMailServer.Models.ViewModel;
-using System.ComponentModel.DataAnnotations;
-using GPTMailServer.Services.Send;
+using Microsoft.Net.Http.Headers;
 
 namespace GPTMailServer.Controllers
 {
+    /// <summary>The mailbox pages. Every action works only on the signed-in user's own mail.</summary>
     [Authorize]
     public class HomeController : Controller
     {
+        private const int MaxBulkIds = 500;
+
+        private readonly MailboxService _mailbox;
+        private readonly MailboxRepository _mail;
         private readonly ILogger<HomeController> _logger;
-        private readonly AccountService _accService;
-        private readonly MailDataValidation _validate;
 
-
-        public HomeController(ILogger<HomeController> logger,AccountService accService, MailDataValidation validate, SendMail sendMail)
+        public HomeController(MailboxService mailbox, MailboxRepository mail, ILogger<HomeController> logger)
         {
+            _mailbox = mailbox;
+            _mail = mail;
             _logger = logger;
-            _accService = accService;
-            _validate = validate;
         }
 
+        private long UserId => User.GetUserId();
 
-        [Authorize]
-        public async Task<IActionResult> Index()
+        // ---------- folders ----------
+
+        [HttpGet]
+        public Task<IActionResult> Index(string? q, int page = 1, CancellationToken ct = default) => FolderAsync(MailboxFolder.Inbox, q, page, ct);
+
+        [HttpGet]
+        public Task<IActionResult> Starred(string? q, int page = 1, CancellationToken ct = default) => FolderAsync(MailboxFolder.Starred, q, page, ct);
+
+        [HttpGet]
+        public Task<IActionResult> Sent(string? q, int page = 1, CancellationToken ct = default) => FolderAsync(MailboxFolder.Sent, q, page, ct);
+
+        [HttpGet]
+        public Task<IActionResult> Drafts(string? q, int page = 1, CancellationToken ct = default) => FolderAsync(MailboxFolder.Drafts, q, page, ct);
+
+        [HttpGet]
+        public Task<IActionResult> Spam(string? q, int page = 1, CancellationToken ct = default) => FolderAsync(MailboxFolder.Spam, q, page, ct);
+
+        [HttpGet]
+        public Task<IActionResult> Trash(string? q, int page = 1, CancellationToken ct = default) => FolderAsync(MailboxFolder.Trash, q, page, ct);
+
+        private async Task<IActionResult> FolderAsync(MailboxFolder folder, string? q, int page, CancellationToken ct)
         {
-            // Get user info from claims (more secure than session)
-            var userName = User.Identity?.Name;
-            var userEmail = User.FindFirstValue(ClaimTypes.Email);
-
-            // Basic validation (though [Authorize] should handle most of this)
-            if (string.IsNullOrEmpty(userEmail))
-            {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
-
-            // Set view data
-            ViewData["UserName"] = userName;
-
-            // Get user ID and inbox items
-            var userId = await _accService.GetMailUserId(userEmail);
-
-            if (userId <= 0)
-            {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
-
-            var inboxItems = await _accService.GetInbox(userId) 
-                ?? new List<InBoxViewModel>();
-            ViewBag.UnreadCount = await _accService.GetUnreadEmailCount(userId);
-            return View(inboxItems);
+            var model = await _mailbox.GetListAsync(UserId, folder, q, page, ct);
+            return View("Mailbox", model);
         }
 
-        // Read Email
-        [Authorize]
-        public async Task<IActionResult> EmailDetail(string MessageId)
+        // ---------- reading ----------
+
+        /// <summary>Opens a received message. The old ?MessageId= links still work.</summary>
+        [HttpGet]
+        public async Task<IActionResult> EmailDetail(long? id, string? messageId, CancellationToken ct)
         {
-            if (MessageId == null)
+            var inboxId = id ?? 0;
+            if (inboxId == 0 && !string.IsNullOrWhiteSpace(messageId))
             {
-                return RedirectToAction("Index", "Home");
+                inboxId = await _mail.FindInboxIdByMessageIdAsync(UserId, messageId, ct);
             }
 
-            var userName = User.Identity?.Name;
-            var userEmail = User.FindFirstValue(ClaimTypes.Email);
+            var model = inboxId == 0 ? null : await _mailbox.GetInboxDetailAsync(UserId, inboxId, ct);
+            return model == null ? NotFound() : View("Message", model);
+        }
 
-            // Basic validation (though [Authorize] should handle most of this)
-            if (string.IsNullOrEmpty(userEmail))
+        [HttpGet]
+        public async Task<IActionResult> SentEmailDetail(long? id, string? messageId, CancellationToken ct)
+        {
+            var sentId = id ?? 0;
+            if (sentId == 0 && !string.IsNullOrWhiteSpace(messageId))
             {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
+                sentId = await _mail.FindSentIdByMessageIdAsync(UserId, messageId, ct);
             }
 
-            // Set view data
-            ViewData["UserName"] = userName;
-            
-            
-            var userId = await _accService.GetMailUserId(userEmail);
-            ViewBag.UnreadCount = await _accService.GetUnreadEmailCount(userId);
+            var me = new MailAddressView { Email = User.GetEmail(), Name = User.GetDisplayName() };
+            var model = sentId == 0 ? null : await _mailbox.GetSentDetailAsync(UserId, sentId, me, ct);
+            return model == null ? NotFound() : View("Message", model);
+        }
 
-
-            // Get email from your data source
-            var email = await _accService.GetEmailDetails(MessageId, userId);
-
-            if (email == null)
+        /// <summary>
+        /// The message body for the reading frame. The CSP allows no scripts, forms or plugins, and the
+        /// frame is sandboxed without allow-scripts, so a hostile HTML email cannot run code or reach the session.
+        /// </summary>
+        [HttpGet]
+        public async Task<IActionResult> Body(string kind, long id, CancellationToken ct)
+        {
+            var html = await _mailbox.GetBodyDocumentAsync(UserId, kind, id, ct);
+            if (html == null)
             {
                 return NotFound();
             }
 
-            // Pass the email details to the view
-            return View(email);
-            //return View(new List<InboxViewModel> { email });
+            Response.Headers[HeaderNames.ContentSecurityPolicy] =
+                "default-src 'none'; img-src data: https: http:; style-src 'unsafe-inline'; font-src data: https:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+            Response.Headers["Referrer-Policy"] = "no-referrer";
+            return Content(html, "text/html; charset=utf-8");
         }
 
-        [Authorize]
-        public async Task<IActionResult> GetUnreadMail()
+        [HttpGet]
+        public async Task<IActionResult> Attachment(string kind, long id, CancellationToken ct)
         {
-            var userName = User.Identity?.Name;
-            var userEmail = User.FindFirstValue(ClaimTypes.Email);
-
-            if (string.IsNullOrEmpty(userEmail))
-            {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
-
-            var userId = await _accService.GetMailUserId(userEmail);
-            
-            var unreadCountModel = await _accService.GetUnreadEmailCount(userId);
-            var unreadCount = unreadCountModel?.UnreadCount ?? 0;
-            return Json(new { unreadCount });
-
-        }
-
-        [Authorize]
-        public async Task<IActionResult> ToggleStar(string MessageId)
-        { 
-            if (MessageId == null) 
-            {
-                return RedirectToAction("Index", "Home");
-            }
-
-            var userName = User.Identity?.Name;
-            var userEmail = User.FindFirstValue(ClaimTypes.Email);
-
-            // Basic validation (though [Authorize] should handle most of this)
-            if (string.IsNullOrEmpty(userEmail))
-            {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
-
-            // Set view data
-            ViewData["UserName"] = userName;
-
-            // Get email from your data source
-            var email = await _accService.MarkEmailAsStarred(MessageId);
-
-            if (!email==true)
+            var file = await _mailbox.OpenAttachmentAsync(UserId, kind, id, ct);
+            if (file == null)
             {
                 return NotFound();
             }
 
-            // Pass the email details to the view
-            return View(email);
-            //return View(new List<InboxViewModel> { email });
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+            // Always a download, never rendered in the app's origin.
+            return File(file.Content, "application/octet-stream", file.FileName);
         }
 
-        [Authorize]
-        public async Task<IActionResult> trash()
+        /// <summary>Kept for old links: downloads a Sent attachment by its id.</summary>
+        [HttpGet]
+        public Task<IActionResult> DownloadSentAttachment(string? messageid, long id, CancellationToken ct) => Attachment(MailKind.Sent, id, ct);
+
+        [HttpGet]
+        public async Task<IActionResult> GetUnreadMail(CancellationToken ct)
         {
-            // Get user info from claims (more secure than session)
-            var userName = User.Identity?.Name;
-            var userEmail = User.FindFirstValue(ClaimTypes.Email);
-
-            // Basic validation (though [Authorize] should handle most of this)
-            if (string.IsNullOrEmpty(userEmail))
-            {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
-
-            // Set view data
-            ViewData["UserName"] = userName;
-
-            // Get user ID and inbox items
-            var userId = await _accService.GetMailUserId(userEmail);
-
-            if (userId <= 0)
-            {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
-
-            var trashItems = await _accService.GetTrashbox(userId)
-                ?? new List<InBoxViewModel>();
-
-            return View(trashItems);
+            var counts = await _mailbox.GetCountsAsync(UserId, ct);
+            return Json(new { unreadCount = counts.InboxUnread, spamUnread = counts.SpamUnread, drafts = counts.Drafts });
         }
 
-        [Authorize]
-        public async Task<IActionResult> UpdateListTrash(string MessageId)
+        // ---------- changes ----------
+
+        [HttpPost]
+        public async Task<IActionResult> ToggleStar(string kind, long id, bool starred, CancellationToken ct)
         {
-            var userName = User.Identity?.Name;
-            var userEmail = User.FindFirstValue(ClaimTypes.Email);
-
-            if (string.IsNullOrEmpty(userEmail))
-            {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
-
-            bool isSuccess = await _accService.moveTrash(MessageId);
-
-            if (isSuccess)
-            {
-                // Successfully moved to Trash, redirect back to Inbox or wherever you want
-                return RedirectToAction("Index", "Home");
-            }
-            else
-            {
-                // If failed, maybe show an error or reload with a message
-                TempData["ErrorMessage"] = "Failed to move the email to Trash.";
-                return RedirectToAction("Index", "Home");
-            }
+            var ids = new[] { id };
+            var changed = kind == MailKind.Sent
+                ? await _mail.SetSentStarAsync(UserId, ids, starred, ct)
+                : await _mail.SetInboxStarAsync(UserId, ids, starred, ct);
+            return Json(new { success = changed > 0 });
         }
 
-        [Authorize]
-        public async Task<IActionResult> MoveToInbox(string MessageId)
+        /// <summary>Toolbar actions on selected messages: read, unread, star, trash, restore, delete, spam, not spam.</summary>
+        [HttpPost]
+        public async Task<IActionResult> Bulk(string action, string kind, [FromForm(Name = "ids")] List<long>? ids, CancellationToken ct)
         {
-            var userName = User.Identity?.Name;
-            var userEmail = User.FindFirstValue(ClaimTypes.Email);
-
-            if (string.IsNullOrEmpty(userEmail))
+            var list = (ids ?? new List<long>()).Where(i => i > 0).Distinct().Take(MaxBulkIds).ToList();
+            if (list.Count == 0 && action != "emptytrash")
             {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
+                return Json(new { success = false, message = "Select at least one conversation." });
             }
 
-            bool isSuccess = await _accService.moveToInbox(MessageId);
+            var userId = UserId;
+            int changed;
+            switch ((kind, action))
+            {
+                case (MailKind.Inbox, "read"): changed = await _mail.SetInboxReadAsync(userId, list, true, ct); break;
+                case (MailKind.Inbox, "unread"): changed = await _mail.SetInboxReadAsync(userId, list, false, ct); break;
+                case (MailKind.Inbox, "star"): changed = await _mail.SetInboxStarAsync(userId, list, true, ct); break;
+                case (MailKind.Inbox, "unstar"): changed = await _mail.SetInboxStarAsync(userId, list, false, ct); break;
+                case (MailKind.Inbox, "trash"): changed = await _mail.SetInboxTrashAsync(userId, list, true, ct); break;
+                case (MailKind.Inbox, "restore"): changed = await _mail.SetInboxTrashAsync(userId, list, false, ct); break;
+                case (MailKind.Inbox, "delete"): changed = await _mail.DeleteInboxForeverAsync(userId, list, ct); break;
+                case (MailKind.Inbox, "spam"): changed = await _mail.SetSpamAsync(userId, list, true, ct); break;
+                case (MailKind.Inbox, "notspam"): changed = await _mail.SetSpamAsync(userId, list, false, ct); break;
+                case (_, "emptytrash"): changed = await _mail.EmptyTrashAsync(userId, ct); break;
+                case (MailKind.Sent, "star"): changed = await _mail.SetSentStarAsync(userId, list, true, ct); break;
+                case (MailKind.Sent, "unstar"): changed = await _mail.SetSentStarAsync(userId, list, false, ct); break;
+                case (MailKind.Sent, "trash"):
+                case (MailKind.Sent, "delete"): changed = await _mail.DeleteSentAsync(userId, list, ct); break;
+                case (MailKind.Draft, "trash"):
+                case (MailKind.Draft, "delete"):
+                    changed = 0;
+                    foreach (var id in list)
+                    {
+                        if (await _mailbox.DeleteDraftAsync(userId, id, ct)) changed++;
+                    }
 
-            if (isSuccess)
-            {
-                // Successfully moved to Trash, redirect back to Inbox or wherever you want
-                return RedirectToAction("Trash", "Home");
+                    break;
+                default:
+                    return Json(new { success = false, message = "That action isn't available here." });
             }
-            else
-            {
-                // If failed, maybe show an error or reload with a message
-                TempData["ErrorMessage"] = "Failed to move the email to Trash.";
-                return RedirectToAction("Trash", "Home");
-            }
+
+            return Json(new { success = true, changed });
         }
 
-        [Authorize]
-        public async Task<IActionResult> DeleteEmail(string MessageId)
+        // ---------- compose ----------
+
+        [HttpGet]
+        public IActionResult Compose() => RedirectToAction(nameof(Index), new { compose = "new" });
+
+        [HttpGet]
+        public async Task<IActionResult> Draft(long id, CancellationToken ct)
         {
-            var userName = User.Identity?.Name;
-            var userEmail = User.FindFirstValue(ClaimTypes.Email);
-
-            if (string.IsNullOrEmpty(userEmail))
-            {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
-
-            bool isSuccess = await _accService.DeleteEmail(MessageId);
-
-            if (isSuccess)
-            {
-                // Successfully moved to Trash, redirect back to Inbox or wherever you want
-                return RedirectToAction("Trash", "Home");
-            }
-            else
-            {
-                // If failed, maybe show an error or reload with a message
-                TempData["ErrorMessage"] = "Failed to move the email to Trash.";
-                return RedirectToAction("Trash", "Home");
-            }
-        }
-
-        public async Task<IActionResult> starred() 
-        {
-            // Get user info from claims (more secure than session)
-            var userName = User.Identity?.Name;
-            var userEmail = User.FindFirstValue(ClaimTypes.Email);
-
-            // Basic validation (though [Authorize] should handle most of this)
-            if (string.IsNullOrEmpty(userEmail))
-            {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
-
-            // Set view data
-            ViewData["UserName"] = userName;
-
-            // Get user ID and inbox items
-            var userId = await _accService.GetMailUserId(userEmail);
-
-            if (userId <= 0)
-            {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
-
-            var starredItems = await _accService.GetStarredBox(userId)
-                ?? new List<InBoxViewModel>();
-
-            return View(starredItems);
-        }
-
-        [Authorize]
-        public IActionResult Compose()
-        {
-            return PartialView("_ComposeModal", new ComposeViewModel
-            {
-                Sender = User.FindFirstValue(ClaimTypes.Email),
-                SenderName = User.Identity?.Name
-            });
-        }
-
-        [Authorize]
-        public async Task<IActionResult> sent()
-
-        {
-            // Get user info from claims (more secure than session)
-            var userName = User.Identity?.Name;
-            var userEmail = User.FindFirstValue(ClaimTypes.Email);
-
-            // Basic validation (though [Authorize] should handle most of this)
-            if (string.IsNullOrEmpty(userEmail))
-            {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
-
-            // Set view data
-            ViewData["UserName"] = userName;
-
-            // Get user ID and inbox items
-            var userId = await _accService.GetMailUserId(userEmail);
-
-            if (userId <= 0)
-            {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
-
-            var sentItems = await _accService.GetSentbox(userId)
-                ?? new List<SentBoxViewModel>();
-
-            return View(sentItems);
-        }
-        [Authorize]
-        public async Task<IActionResult> DeleteSentMessages(string MessageId)
-        {
-            var userName = User.Identity?.Name;
-            var userEmail = User.FindFirstValue(ClaimTypes.Email);
-
-            if (string.IsNullOrEmpty(userEmail))
-            {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
-
-            bool isSuccess = await _accService.DeleteEmail(MessageId);
-
-            if (isSuccess)
-            {
-                // Successfully moved to Trash, redirect back to Inbox or wherever you want
-                return RedirectToAction("Trash", "Home");
-            }
-            else
-            {
-                // If failed, maybe show an error or reload with a message
-                TempData["ErrorMessage"] = "Failed to move the email to Trash.";
-                return RedirectToAction("Trash", "Home");
-            }
+            var draft = await _mailbox.GetDraftAsync(UserId, id, ct);
+            return draft == null ? NotFound() : Json(draft);
         }
 
         [HttpPost]
-        [Authorize]
-        public async Task<IActionResult> SendEmail([FromForm] ComposeViewModel emailRequest )
+        [RequestSizeLimit(30 * 1024 * 1024)]
+        public async Task<IActionResult> SaveDraft([FromForm] ComposeForm form, [FromForm(Name = "removeAttachmentIds")] List<long>? removeAttachmentIds, CancellationToken ct)
         {
-            
-            var userName = User.Identity?.Name;
-            var userEmail = User.FindFirstValue(ClaimTypes.Email);
-            if (string.IsNullOrEmpty(userEmail))
-            {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
+            var result = await _mailbox.SaveDraftAsync(UserId, form, removeAttachmentIds, ct);
+            return Json(new { success = result.Success, message = result.Error, draftId = result.DraftId });
+        }
 
-            
-            if (emailRequest.To != null)
-            {
-                emailRequest.To = emailRequest.To
-                .Where(To => !string.IsNullOrWhiteSpace(To) && new EmailAddressAttribute().IsValid(To))
-                .ToList();
-            }
+        [HttpPost]
+        public async Task<IActionResult> DeleteDraft(long id, CancellationToken ct)
+        {
+            var deleted = await _mailbox.DeleteDraftAsync(UserId, id, ct);
+            return Json(new { success = deleted });
+        }
 
-            // Validate and clean CC Recipient list (if provided)
-            if (emailRequest.Cc != null)
-            {
-                emailRequest.Cc = emailRequest.Cc
-                    .Where(Cc => !string.IsNullOrWhiteSpace(Cc) && new EmailAddressAttribute().IsValid(Cc))
-                    .ToList();
-            }
-
-            // Validate and clean BCC Recipient list (if provided)
-            if (emailRequest.Bcc != null)
-            {
-                emailRequest.Bcc = emailRequest.Bcc
-                    .Where(Bcc => !string.IsNullOrWhiteSpace(Bcc) && new EmailAddressAttribute().IsValid(Bcc))
-                    .ToList();
-            }
-
-
-            // check the any valid receiver or not?
-            bool hasValidEmail = (emailRequest.To != null && emailRequest.To.Any(r => new EmailAddressAttribute().IsValid(r)))
-                  || (emailRequest.Cc != null && emailRequest.Cc.Any(c => new EmailAddressAttribute().IsValid(c)))
-                  || (emailRequest.Bcc != null && emailRequest.Bcc.Any(b => new EmailAddressAttribute().IsValid(b)));
-
-            if (!hasValidEmail)
-            {
-                return View("Invalid Receiver Email Address.");
-            }
-
-            // Set SenderName and sender email id if null
-            if (emailRequest.SenderName == null || emailRequest.Sender == null)
-            {
-                emailRequest.SenderName = userName;
-                emailRequest.Sender = userEmail;
-            }
-
-
+        [HttpPost]
+        [RequestSizeLimit(30 * 1024 * 1024)]
+        public async Task<IActionResult> SendEmail([FromForm] ComposeForm form, CancellationToken ct)
+        {
             try
             {
-                bool isSent = false;
-                
-                isSent = await _accService.SendEmailAsyc(emailRequest);
-
-                if (!isSent)
-                {
-                    return Json(new
-                    {
-                        success = false,
-                        message = "Failed to send email."
-                    });
-                }
-                else
-                {
-                    // Successfully sent, redirect back to Inbox or wherever you want
-                    return Json(new
-                    {
-                        success = true,
-                        message = "Email sent successfully."
-                    });
-                }
-                               }
-            catch (Exception ex)
+                var result = await _mailbox.SendAsync(UserId, form, ct);
+                return Json(new { success = result.Success, message = result.Success ? "Message sent" : result.Error, sentId = result.SentBoxId });
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                return Json(new
-                {
-                    success = false,
-                    message = $"Error sending email: {ex.Message}"
-                });
+                _logger.LogError(ex, "Sending from the web app failed");
+                return Json(new { success = false, message = "The message couldn't be sent. Try again." });
             }
         }
 
-        [Authorize]
-        public async Task<IActionResult> SentEmailDetail(string messageId)
+        /// <summary>Starts a Reply, Reply all or Forward as a draft and returns its id for the compose window.</summary>
+        [HttpPost]
+        public async Task<IActionResult> Respond(string kind, long id, string mode, CancellationToken ct)
         {
-			var userName = User.Identity?.Name;
-			var userEmail = User.FindFirstValue(ClaimTypes.Email);
-			if (string.IsNullOrEmpty(userEmail))
-			{
-				await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-				return RedirectToAction("Login", "Account");
-			}
-
-            var messagedetails = await _accService.GetSentboxDetails(messageId, userEmail);
-
-            return View(messagedetails);
-		}
-
-        [Authorize]
-        public async Task<IActionResult> DownloadSentAttachment(string messageid, string id)
-        {
-            var userName = User.Identity?.Name;
-            var userEmail = User.FindFirstValue(ClaimTypes.Email);
-            if (string.IsNullOrEmpty(userEmail))
+            if (mode is not ("reply" or "replyall" or "forward"))
             {
-                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return RedirectToAction("Login", "Account");
-            }
-            if(string.IsNullOrEmpty(messageid) || string.IsNullOrEmpty(id))
-            {
-                return NotFound();
+                return Json(new { success = false, message = "Unknown action." });
             }
 
-            var attachment = await _accService.GetAttachment(messageid, id, userEmail);
-            return attachment;
+            var result = await _mailbox.CreateResponseDraftAsync(UserId, kind, id, mode, ct);
+            return Json(new { success = result.Success, message = result.Error, draftId = result.DraftId });
         }
 
-        //public async Task<IActionResult> DownloadAttachment(int id, string fileName)
-        //{
-        //    var attachment = await _accService.GetAttachment(id, fileName);
+        // ---------- misc ----------
 
-        //    if (attachment == null)
-        //    {
-        //        return NotFound();
-        //    }
+        [HttpGet]
+        public IActionResult Privacy() => View();
 
-        //    var stream = System.IO.File.OpenRead(attachment.FilePath);
-        //    return File(stream, attachment.ContentType, attachment.FileName);
-        //}
-
-        public IActionResult Privacy()
-        {
-            return View();
-        }
-
+        [AllowAnonymous]
         [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
         public IActionResult Error()
         {
             return View(new ErrorViewModel { RequestId = Activity.Current?.Id ?? HttpContext.TraceIdentifier });
         }
-    
     }
 }
