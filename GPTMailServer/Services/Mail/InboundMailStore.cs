@@ -131,7 +131,7 @@ namespace GPTMailServer.Services.Mail
                             inreplyto = read.InReplyTo,
                             threadid = read.ThreadId,
                             headers = read.Headers,
-                            labels = spam ? new List<string> { MailboxRepository.SpamLabel } : new List<string>(),
+                            isspam = spam,
                             hasattachments = read.Attachments.Any(a => !a.IsInline)
                         };
 

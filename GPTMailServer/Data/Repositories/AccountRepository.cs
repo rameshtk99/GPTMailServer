@@ -12,23 +12,40 @@ namespace GPTMailServer.Data.Repositories
             _db = db;
         }
 
-        /// <summary>Finds an active user by email address, ignoring case.</summary>
+        /// <summary>
+        /// Finds an active user by email address, ignoring case. Addresses are stored in lower case, so the
+        /// unique index is used. A user whose domain was switched off is treated as not found.
+        /// </summary>
         public Task<MailUser?> FindActiveByEmailAsync(string email, CancellationToken ct = default)
         {
             var normalized = email.Trim().ToLowerInvariant();
-            return _db.MailUsers
-                .FirstOrDefaultAsync(u => u.emailaddress.ToLower() == normalized && u.isactive && !u.isdelete, ct);
+            return ActiveUsers().FirstOrDefaultAsync(u => u.emailaddress == normalized, ct);
         }
 
         public Task<MailUser?> FindByIdAsync(long userId, CancellationToken ct = default)
         {
-            return _db.MailUsers.FirstOrDefaultAsync(u => u.mailuserid == userId && u.isactive && !u.isdelete, ct);
+            return ActiveUsers().FirstOrDefaultAsync(u => u.mailuserid == userId, ct);
         }
 
         public Task<bool> EmailExistsAsync(string email, CancellationToken ct = default)
         {
             var normalized = email.Trim().ToLowerInvariant();
-            return _db.MailUsers.AnyAsync(u => u.emailaddress.ToLower() == normalized, ct);
+            return _db.MailUsers.AnyAsync(u => u.emailaddress == normalized, ct);
+        }
+
+        /// <summary>Returns the id of an active domain, or null when the server does not host it.</summary>
+        public Task<long?> FindActiveDomainIdAsync(string domain, CancellationToken ct = default)
+        {
+            var normalized = domain.Trim().TrimEnd('.').ToLowerInvariant();
+            return _db.DomainLists
+                .Where(d => d.DomainName == normalized && d.IsActive && !d.IsDelete)
+                .Select(d => (long?)d.DomainListId)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        private IQueryable<MailUser> ActiveUsers()
+        {
+            return _db.MailUsers.Where(u => u.isactive && !u.isdelete && u.Domain!.IsActive && !u.Domain.IsDelete);
         }
 
         public async Task<MailUser> AddAsync(MailUser user, CancellationToken ct = default)

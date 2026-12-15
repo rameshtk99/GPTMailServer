@@ -8,8 +8,14 @@ namespace GPTMailServer.Options
     {
         public const string SectionName = "SMTP";
 
-        /// <summary>Mail domain served by this server, e.g. smtpmail.cosys.com.np.</summary>
+        /// <summary>Main mail domain served by this server, e.g. smtpmail.cosys.com.np. Also used for DKIM and Message-IDs.</summary>
         public string Domain { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Other domains this server hosts, e.g. ["company-a.com", "company-b.com"]. They are added to the
+        /// domainlist table at startup. Switching one off is done in that table (isactive = false).
+        /// </summary>
+        public string[] AdditionalDomains { get; set; } = Array.Empty<string>();
 
         /// <summary>Public host name announced in the SMTP greeting and Received headers. Defaults to Domain.</summary>
         public string? HostName { get; set; }
@@ -20,6 +26,12 @@ namespace GPTMailServer.Options
         public bool DKIMEnabled { get; set; }
         public string Selector { get; set; } = "default";
         public string? PrivateKeyLocation { get; set; }
+
+        /// <summary>
+        /// DKIM keys for the other hosted domains: domain name to key file path, e.g. { "company-a.com": "/etc/gptmail/dkim/company-a.com.pem" }.
+        /// A domain without a key here sends unsigned mail. The main domain uses PrivateKeyLocation.
+        /// </summary>
+        public Dictionary<string, string> DkimKeys { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
         // Inbound listener
         public bool InboundEnabled { get; set; } = true;

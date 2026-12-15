@@ -1,5 +1,5 @@
 using GPTMailServer.Data;
-using GPTMailServer.Data.Migrations;
+using GPTMailServer.Infrastructure;
 using GPTMailServer.Data.Repositories;
 using GPTMailServer.Models.ViewModel;
 using Microsoft.EntityFrameworkCore;
@@ -39,12 +39,14 @@ namespace GPTMailServer.Tests
 
         public string ConnectionString { get; }
 
-        public static async Task<TempDatabase> CreateAsync()
+        /// <summary>Creates an empty database, or with create false only picks a name and leaves creating it to EF Core.</summary>
+        public static async Task<TempDatabase> CreateAsync(bool create = true)
         {
             var admin = Environment.GetEnvironmentVariable("GPTMAIL_TEST_DB")!;
             var name = "gptmail_test_" + Guid.NewGuid().ToString("N")[..12];
-            await using (var conn = new NpgsqlConnection(admin))
+            if (create)
             {
+                await using var conn = new NpgsqlConnection(admin);
                 await conn.OpenAsync();
                 await using var cmd = new NpgsqlCommand($"CREATE DATABASE \"{name}\"", conn);
                 await cmd.ExecuteNonQueryAsync();
@@ -54,8 +56,19 @@ namespace GPTMailServer.Tests
             return new TempDatabase(admin, name, builder.ConnectionString);
         }
 
-        public MailDbContext Context() =>
-            new(new DbContextOptionsBuilder<MailDbContext>().UseNpgsql(ConnectionString).Options);
+        public MailDbContext Context() => ContextFor(ConnectionString);
+
+        public static MailDbContext ContextFor(string connectionString) =>
+            new(new DbContextOptionsBuilder<MailDbContext>()
+                .UseNpgsql(connectionString, o => o.MigrationsHistoryTable(MailDbContext.MigrationsHistoryTable))
+                .Options);
+
+        /// <summary>Builds the schema the same way the app does at startup.</summary>
+        public async Task MigrateAsync()
+        {
+            await using var ctx = Context();
+            await DatabaseMigrationExtensions.MigrateAsync(ctx, NullLogger.Instance);
+        }
 
         public async Task ExecuteAsync(string sql)
         {
@@ -85,63 +98,82 @@ namespace GPTMailServer.Tests
 
     public class DatabaseTests
     {
-        private static SchemaMigrator Migrator(TempDatabase db) => new(db.ConnectionString, NullLogger<SchemaMigrator>.Instance);
-
         [PostgresFact]
-        public async Task FreshDatabaseMigratesAndSecondRunChangesNothing()
+        public async Task StartupCreatesTheDatabaseAndASecondRunChangesNothing()
         {
-            await using var db = await TempDatabase.CreateAsync();
+            await using var db = await TempDatabase.CreateAsync(create: false);
 
-            var first = await Migrator(db).MigrateAsync();
-            var second = await Migrator(db).MigrateAsync();
+            await db.MigrateAsync();
+            await using (var ctx = db.Context())
+            {
+                Assert.Empty(await ctx.Database.GetPendingMigrationsAsync());
+                Assert.NotEmpty(await ctx.Database.GetAppliedMigrationsAsync());
+            }
 
-            Assert.Equal(new[] { "0001_baseline", "0002_builtin_mail_server" }, first);
-            Assert.Empty(second);
+            await db.MigrateAsync();
             Assert.Equal(1L, await db.ScalarAsync<long>("SELECT count(*) FROM information_schema.tables WHERE table_name = 'outboundmessage'"));
         }
 
-        [PostgresFact]
-        public async Task UpgradesTheOriginalSchemaWithoutLosingMail()
+        [Fact]
+        public void TheMigrationsMatchTheModel()
         {
-            await using var db = await TempDatabase.CreateAsync();
-            var original = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "OriginalSchema.sql"));
-            await db.ExecuteAsync(original);
-            await db.ExecuteAsync(@"
-                INSERT INTO mailuser (fullname, gender, dateofbirth, mobileno, emailaddress, passwordhash, salt)
-                VALUES ('Old User', 'M', '1990-01-01', 9800000000, 'old@test.local', 'x', 'y');
-                INSERT INTO inbox (mailuserid, senderemail, subject, body, messageid)
-                VALUES (1, 'a@example.org', 'Kept subject', 'Kept body', '<old-1@example.org>');");
-
-            await Migrator(db).MigrateAsync();
-
-            Assert.Equal("Kept subject", await db.ScalarAsync<string>("SELECT subject FROM inbox WHERE messageid = '<old-1@example.org>'"));
-            Assert.Equal(1L, await db.ScalarAsync<long>("SELECT count(*) FROM information_schema.columns WHERE table_name = 'inbox' AND column_name = 'htmlbody'"));
+            // Fails when an entity or MailDbContext changes without "dotnet ef migrations add".
+            using var ctx = TempDatabase.ContextFor("Host=localhost;Database=unused");
+            Assert.False(ctx.Database.HasPendingModelChanges());
         }
 
         [PostgresFact]
-        public async Task RollbackScriptUndoesMigration0002AndItCanBeReapplied()
+        public async Task ConfiguredDomainsAreAddedOnceAndKeepTheirState()
         {
             await using var db = await TempDatabase.CreateAsync();
-            await Migrator(db).MigrateAsync();
+            await db.MigrateAsync();
+            var smtp = new GPTMailServer.Options.SmtpOptions { Domain = "Mail.Example.COM.", AdditionalDomains = new[] { "second.example", "mail.example.com" } };
 
-            var down = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Rollback0002.sql"));
-            await db.ExecuteAsync(down);
-            Assert.Equal(0L, await db.ScalarAsync<long>("SELECT count(*) FROM information_schema.tables WHERE table_name = 'outboundmessage'"));
+            await using (var ctx = db.Context())
+            {
+                await DatabaseMigrationExtensions.EnsureDomainsAsync(ctx, smtp, NullLogger.Instance);
+            }
 
-            Assert.Equal(new[] { "0002_builtin_mail_server" }, await Migrator(db).MigrateAsync());
+            await db.ExecuteAsync("UPDATE domainlist SET isactive = false WHERE domainname = 'second.example'");
+            await using (var ctx = db.Context())
+            {
+                await DatabaseMigrationExtensions.EnsureDomainsAsync(ctx, smtp, NullLogger.Instance);
+            }
+
+            Assert.Equal(2L, await db.ScalarAsync<long>("SELECT count(*) FROM domainlist"));
+            Assert.False(await db.ScalarAsync<bool>("SELECT isactive FROM domainlist WHERE domainname = 'second.example'"));
+        }
+
+        [PostgresFact]
+        public async Task TheSchemaRefusesBadRows()
+        {
+            await using var db = await TempDatabase.CreateAsync();
+            await db.MigrateAsync();
+            await db.ExecuteAsync("INSERT INTO domainlist (domainname, isactive, isdelete) VALUES ('test.local', true, false)");
+            const string user = "INSERT INTO mailuser (fullname, gender, dateofbirth, mobileno, emailaddress, passwordhash, salt, isactive, isdelete, domainlistid) " +
+                                "VALUES ('A', 'M', '1990-01-01', '+9779841000000', '{0}', 'x', 'y', true, false, {1})";
+            await db.ExecuteAsync(string.Format(user, "a@test.local", 1));
+
+            await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync(string.Format(user, "a@test.local", 1)));   // duplicate address
+            await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync(string.Format(user, "B@test.local", 1)));   // not lower case
+            await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync(string.Format(user, "c@test.local", 99)));  // unknown domain
+            await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync("INSERT INTO domainlist (domainname, isactive, isdelete) VALUES ('Upper.Example', true, false)"));
         }
 
         [PostgresFact]
         public async Task OneUserCannotReadOrChangeAnotherUsersMail()
         {
             await using var db = await TempDatabase.CreateAsync();
-            await Migrator(db).MigrateAsync();
+            await db.MigrateAsync();
 
             long asha, bikash, ashaMail;
             await using (var ctx = db.Context())
             {
-                var a = NewUser("asha@test.local");
-                var b = NewUser("bikash@test.local");
+                var domain = new DomainList { DomainName = "test.local" };
+                ctx.DomainLists.Add(domain);
+                await ctx.SaveChangesAsync();
+                var a = NewUser("asha@test.local", domain.DomainListId);
+                var b = NewUser("bikash@test.local", domain.DomainListId);
                 ctx.MailUsers.AddRange(a, b);
                 await ctx.SaveChangesAsync();
                 var mail = new Inbox { mailuserid = a.mailuserid, senderemail = "x@example.org", subject = "Private 50% plan", body = "secret", messageid = "<p1@example.org>", receivedat = DateTime.UtcNow };
@@ -156,24 +188,30 @@ namespace GPTMailServer.Tests
                 Assert.Null(await repo.GetInboxAsync(bikash, ashaMail));
                 Assert.Equal(0, await repo.SetInboxReadAsync(bikash, new[] { ashaMail }, true));
                 Assert.Equal(0, await repo.SetInboxTrashAsync(bikash, new[] { ashaMail }, true));
+                Assert.Equal(0, await repo.SetSpamAsync(bikash, new[] { ashaMail }, true));
                 Assert.Equal(0, await repo.DeleteInboxForeverAsync(bikash, new[] { ashaMail }));
                 Assert.Equal(0, (await repo.ListInboxAsync(bikash, MailboxFolder.Inbox, null, 1, 50)).Total);
 
                 Assert.NotNull(await repo.GetInboxAsync(asha, ashaMail));
                 Assert.Equal(1, (await repo.ListInboxAsync(asha, MailboxFolder.Inbox, "50%", 1, 50)).Total);
                 Assert.Equal(0, (await repo.ListInboxAsync(asha, MailboxFolder.Inbox, "5_%", 1, 50)).Total);
+
+                Assert.Equal(1, await repo.SetSpamAsync(asha, new[] { ashaMail }, true));
+                Assert.Equal(0, (await repo.ListInboxAsync(asha, MailboxFolder.Inbox, null, 1, 50)).Total);
+                Assert.Equal(1, (await repo.ListInboxAsync(asha, MailboxFolder.Spam, null, 1, 50)).Total);
             }
         }
 
-        private static MailUser NewUser(string email) => new()
+        internal static MailUser NewUser(string email, long domainId) => new()
         {
             fullname = email,
             gender = 'O',
             dateofbirth = new DateOnly(1995, 1, 1),
-            mobileno = 9841000000,
+            mobileno = "+9779841000000",
             emailaddress = email,
             passwordhash = "x",
-            salt = "pbkdf2"
+            salt = "pbkdf2",
+            domainlistid = domainId
         };
     }
 }

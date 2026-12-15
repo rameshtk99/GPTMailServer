@@ -5,7 +5,7 @@ using MimeKit.Cryptography;
 
 namespace GPTMailServer.Services.Mail
 {
-    /// <summary>Adds a DKIM-Signature to outgoing mail when SMTP:DKIMEnabled is true and the key file can be read.</summary>
+    /// <summary>Adds a DKIM-Signature to outgoing mail when SMTP:DKIMEnabled is true and the sender's domain has a readable key.</summary>
     public sealed class DkimSigningService
     {
         private static readonly HeaderId[] SignedHeaders =
@@ -17,21 +17,25 @@ namespace GPTMailServer.Services.Mail
 
         private readonly SmtpOptions _options;
         private readonly ILogger<DkimSigningService> _logger;
-        private readonly Lazy<DkimSigner?> _signer;
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<DkimSigner?>> _signers = new(StringComparer.OrdinalIgnoreCase);
 
         public DkimSigningService(IOptions<SmtpOptions> options, ILogger<DkimSigningService> logger)
         {
             _options = options.Value;
             _logger = logger;
-            _signer = new Lazy<DkimSigner?>(CreateSigner, LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
-        public bool IsEnabled => _signer.Value != null;
+        /// <summary>True when mail from the main domain is signed.</summary>
+        public bool IsEnabled => SignerFor(_options.Domain) != null;
 
-        /// <summary>Signs the message in place. The message must already be prepared for 7-bit transport.</summary>
+        /// <summary>
+        /// Signs the message in place with the key of its From domain, so each hosted domain passes DKIM and DMARC
+        /// on its own. The message must already be prepared for 7-bit transport.
+        /// </summary>
         public void Sign(MimeMessage message)
         {
-            var signer = _signer.Value;
+            var domain = LocalDomainService.DomainOf(message.From.Mailboxes.FirstOrDefault()?.Address ?? string.Empty);
+            var signer = domain.Length == 0 ? null : SignerFor(domain);
             if (signer == null)
             {
                 return;
@@ -45,35 +49,52 @@ namespace GPTMailServer.Services.Mail
             catch (Exception ex)
             {
                 // A message without a signature still gets delivered; most receivers only mark it as unsigned.
-                _logger.LogError(ex, "DKIM signing failed; the message is sent unsigned.");
+                _logger.LogError(ex, "DKIM signing failed for {Domain}; the message is sent unsigned.", domain);
             }
         }
 
-        private DkimSigner? CreateSigner()
+        private DkimSigner? SignerFor(string domain)
         {
-            if (!_options.DKIMEnabled)
+            if (!_options.DKIMEnabled || string.IsNullOrWhiteSpace(domain))
             {
                 return null;
             }
 
-            if (string.IsNullOrWhiteSpace(_options.PrivateKeyLocation) || !File.Exists(_options.PrivateKeyLocation))
+            var key = domain.Trim().TrimEnd('.').ToLowerInvariant();
+            return _signers.GetOrAdd(key, d => new Lazy<DkimSigner?>(() => CreateSigner(d), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+        }
+
+        private DkimSigner? CreateSigner(string domain)
+        {
+            string? path;
+            if (string.Equals(domain, _options.Domain.Trim().TrimEnd('.'), StringComparison.OrdinalIgnoreCase))
             {
-                _logger.LogWarning("DKIM is enabled but the private key file was not found (SMTP:PrivateKeyLocation). Mail is sent unsigned.");
+                path = _options.PrivateKeyLocation;
+            }
+            else if (!_options.DkimKeys.TryGetValue(domain, out path))
+            {
+                _logger.LogInformation("No DKIM key is set for {Domain} (SMTP:DkimKeys). Its mail is sent unsigned.", domain);
+                return null;
+            }
+
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                _logger.LogWarning("The DKIM key file for {Domain} was not found. Its mail is sent unsigned.", domain);
                 return null;
             }
 
             try
             {
-                return new DkimSigner(_options.PrivateKeyLocation, _options.Domain, _options.Selector, DkimSignatureAlgorithm.RsaSha256)
+                return new DkimSigner(path, domain, _options.Selector, DkimSignatureAlgorithm.RsaSha256)
                 {
                     HeaderCanonicalizationAlgorithm = DkimCanonicalizationAlgorithm.Relaxed,
                     BodyCanonicalizationAlgorithm = DkimCanonicalizationAlgorithm.Relaxed,
-                    AgentOrUserIdentifier = "@" + _options.Domain
+                    AgentOrUserIdentifier = "@" + domain
                 };
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "The DKIM private key could not be loaded. Mail is sent unsigned.");
+                _logger.LogError(ex, "The DKIM key for {Domain} could not be loaded. Its mail is sent unsigned.", domain);
                 return null;
             }
         }

@@ -1,6 +1,5 @@
 using System.Text;
 using GPTMailServer.Data;
-using GPTMailServer.Data.Migrations;
 using GPTMailServer.Data.Repositories;
 using GPTMailServer.Options;
 using GPTMailServer.Services.Mail;
@@ -54,17 +53,21 @@ namespace GPTMailServer.Tests
             }
 
             _db = await TempDatabase.CreateAsync();
-            await new SchemaMigrator(_db.ConnectionString, NullLogger<SchemaMigrator>.Instance).MigrateAsync();
+            await _db.MigrateAsync();
             _root = Path.Combine(Path.GetTempPath(), "gptmail-qa-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(_root);
 
             await using var ctx = _db.Context();
-            var b = NewUser("bikash@test.local");
-            var a = NewUser("asha@test.local");
-            ctx.MailUsers.AddRange(b, a);
-            ctx.DomainLists.Add(new DomainList { DomainName = "second.example" });
+            var main = new DomainList { DomainName = "test.local" };
+            var second = new DomainList { DomainName = "second.example" };
+            var off = new DomainList { DomainName = "off.example", IsActive = false };
+            ctx.DomainLists.AddRange(main, second, off);
             await ctx.SaveChangesAsync();
-            ctx.MailUsers.Add(NewUser("sita@second.example"));
+            var b = DatabaseTests.NewUser("bikash@test.local", main.DomainListId);
+            var a = DatabaseTests.NewUser("asha@test.local", main.DomainListId);
+            ctx.MailUsers.AddRange(b, a,
+                DatabaseTests.NewUser("sita@second.example", second.DomainListId),
+                DatabaseTests.NewUser("gita@off.example", off.DomainListId));
             await ctx.SaveChangesAsync();
             (_bikash, _asha) = (b.mailuserid, a.mailuserid);
         }
@@ -86,7 +89,7 @@ namespace GPTMailServer.Tests
         {
             var ctx = _db.Context();
             var accounts = new AccountRepository(ctx);
-            var domains = new LocalDomainService(accounts, new MemoryCache(new MemoryCacheOptions()), MsOptions.Create(_smtp));
+            var domains = new LocalDomainService(accounts, new MemoryCache(new MemoryCacheOptions()));
             var files = new AttachmentStore(
                 MsOptions.Create(new StorageOptions { Inbox = Path.Combine(_root, "Inbox"), Sent = Path.Combine(_root, "Sent"), Draft = Path.Combine(_root, "Draft") }),
                 new TestEnvironment(_root));
@@ -137,7 +140,7 @@ Content-Transfer-Encoding: quoted-printable
             Assert.Equal("राम साह", mail.sendername);
             Assert.Equal("ram@gmail.com", mail.senderemail);
             Assert.Equal("नमस्ते का परीक्षा", mail.subject);
-            Assert.StartsWith("नमस्ते", mail.body);
+            Assert.StartsWith("नमस्ते", mail.body!);
             Assert.Contains("<b>Bikash</b>", mail.htmlbody);
             Assert.Equal("<CAgmail-1@mail.gmail.com>", "<" + mail.messageid + ">");
             Assert.True(File.Exists(mail.rawpath));
@@ -178,7 +181,7 @@ Content-Transfer-Encoding: base64
 {pdf}
 --b1--
 ");
-            Assert.Equal("See attached.", mail.body.Trim());
+            Assert.Equal("See attached.", mail.body!.Trim());
             Assert.True(mail.hasattachments);
             var names = mail.attachments.Select(a => a.filename).OrderBy(n => n).ToList();
             Assert.Equal(new[] { "old-mailer.xls", "report.pdf", "बिल.txt" }, names);
@@ -246,7 +249,7 @@ Content-Transfer-Encoding: base64
             var bare = await DeliverAsync("Subject: bare\n\njust text\n", mailFrom: "bounce@example.net");
             Assert.Equal("bounce@example.net", bare.senderemail);
             Assert.False(string.IsNullOrWhiteSpace(bare.messageid));
-            Assert.Equal("just text", bare.body.Trim());
+            Assert.Equal("just text", bare.body!.Trim());
         }
 
         [PostgresFact]
@@ -265,7 +268,7 @@ Content-Transfer-Encoding: base64
                       "Content-Disposition: attachment; filename=\"" + longName + "\"\r\n" +
                       "Content-ID: <" + new string('c', 400) + ">\r\n\r\nfile\r\n--z--\r\n";
             var mail = await DeliverBytesAsync(Encoding.UTF8.GetBytes(raw));
-            Assert.Equal("nulhere", mail.body.Trim());
+            Assert.Equal("nulhere", mail.body!.Trim());
             Assert.True(mail.subject!.Length <= 500);
             Assert.True(mail.sendername!.Length <= 255);
             Assert.Single(mail.attachments);
@@ -303,7 +306,7 @@ END:VCALENDAR
 ");
             Assert.Contains(mail.attachments, a => a.filename == "Original note.eml");
             Assert.Contains(mail.attachments, a => a.filename.EndsWith(".ics", StringComparison.Ordinal));
-            Assert.Equal("See below.", mail.body.Trim());
+            Assert.Equal("See below.", mail.body!.Trim());
         }
 
         [PostgresFact]
@@ -337,6 +340,7 @@ END:VCALENDAR
                 Assert.Equal(RecipientCheck.Accept, await store.CheckRecipientAsync("postmaster@test.local", CancellationToken.None));
                 Assert.Equal(RecipientCheck.UnknownUser, await store.CheckRecipientAsync("nobody@second.example", CancellationToken.None));
                 Assert.Equal(RecipientCheck.NotLocalDomain, await store.CheckRecipientAsync("x@gmail.com", CancellationToken.None));
+                Assert.Equal(RecipientCheck.NotLocalDomain, await store.CheckRecipientAsync("gita@off.example", CancellationToken.None));
             }
 
             var mail = await DeliverAsync("From: a@example.org\nTo: sita@second.example\nSubject: second\nMessage-ID: <sec@example.org>\n\nhi\n", to: "sita@second.example");
@@ -378,21 +382,10 @@ END:VCALENDAR
 
             await using var read = _db.Context();
             var mail = await read.Inboxes.Include(i => i.attachments).SingleAsync(i => i.subject == "Over the wire");
-            Assert.Equal("wire text", mail.body.Trim());
+            Assert.Equal("wire text", mail.body!.Trim());
             Assert.Contains("wire html", mail.htmlbody);
             Assert.Equal("notes.txt", Assert.Single(mail.attachments).filename);
             Assert.Contains("Received-SPF", mail.headers!.Keys);
         }
-
-        private static MailUser NewUser(string email) => new()
-        {
-            fullname = email,
-            gender = 'O',
-            dateofbirth = new DateOnly(1995, 1, 1),
-            mobileno = 9841000000,
-            emailaddress = email,
-            passwordhash = "x",
-            salt = "pbkdf2"
-        };
     }
 }

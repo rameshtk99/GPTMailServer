@@ -3,8 +3,8 @@ using System.ComponentModel.DataAnnotations;
 namespace GPTMailServer.Models
 {
     /// <summary>
-    /// Database entities. Column names are the lower-case property names (see MailDbContext),
-    /// which matches the tables created by Database/Database Query.sql and the startup migrations.
+    /// Database entities. MailDbContext maps them to lower-case tables and columns, and the EF Core
+    /// migrations in Data/Migrations create and update the schema at startup.
     /// </summary>
     public class MailDbModel
     {
@@ -14,7 +14,8 @@ namespace GPTMailServer.Models
             public required string fullname { get; set; }
             public char gender { get; set; }
             public DateOnly dateofbirth { get; set; }
-            public required decimal mobileno { get; set; }
+            /// <summary>Mobile number in international (E.164) form, for example +9779841000000.</summary>
+            public required string mobileno { get; set; }
             [EmailAddress]
             public string? recoveryemail { get; set; }
             [EmailAddress]
@@ -23,8 +24,14 @@ namespace GPTMailServer.Models
             public required string salt { get; set; }
             public bool isactive { get; set; } = true;
             public bool isdelete { get; set; } = false;
+            public DateTime createdat { get; set; } = DateTime.UtcNow;
+
+            /// <summary>The mail domain this account belongs to; emailaddress always ends with its name.</summary>
+            public long domainlistid { get; set; }
+            public DomainList? Domain { get; set; }
         }
 
+        /// <summary>A mail domain this server receives mail for. One server can host many domains.</summary>
         public class DomainList
         {
             public long DomainListId { get; set; }
@@ -50,8 +57,8 @@ namespace GPTMailServer.Models
             public bool istrash { get; set; } = false;
             public bool isdeleted { get; set; } = false;
             public bool hasattachments { get; set; } = false;
+            public bool isspam { get; set; } = false;
             public DateTime receivedat { get; set; }
-            public List<string>? labels { get; set; } = new List<string>();
             public required string messageid { get; set; }
             public string? inreplyto { get; set; }
             public string? threadid { get; set; }
@@ -86,7 +93,6 @@ namespace GPTMailServer.Models
             public bool isimportant { get; set; } = false;
             public bool hasattachments { get; set; } = false;
             public bool isdelete { get; set; } = false;
-            public List<string>? labels { get; set; } = new List<string>();
             public required string messageid { get; set; }
             public string? inreplyto { get; set; }
             public string? threadid { get; set; }
@@ -134,7 +140,6 @@ namespace GPTMailServer.Models
             public bool IsStarred { get; set; } = false;
             public bool IsImportant { get; set; } = false;
             public bool HasAttachments { get; set; } = false;
-            public List<string>? Labels { get; set; } = new List<string>();
             public string? MessageId { get; set; }
             public string? InReplyTo { get; set; }
             public string? ThreadId { get; set; }

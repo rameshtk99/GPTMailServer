@@ -18,9 +18,4 @@
     <ProjectReference Include="..\GPTMailServer\GPTMailServer.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <None Include="..\Database\Database Query.sql" Link="Fixtures\OriginalSchema.sql" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\Database\Rollback\0002_builtin_mail_server.down.sql" Link="Fixtures\Rollback0002.sql" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
-
 </Project>

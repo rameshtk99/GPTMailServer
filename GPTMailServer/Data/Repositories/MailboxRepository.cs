@@ -10,7 +10,6 @@ namespace GPTMailServer.Data.Repositories
     /// </summary>
     public class MailboxRepository
     {
-        public const string SpamLabel = "spam";
         private const int SnippetLength = 160;
 
         private readonly MailDbContext _db;
@@ -275,23 +274,9 @@ namespace GPTMailServer.Data.Repositories
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.isdelete, true), ct);
         }
 
-        public async Task<int> SetSpamAsync(long userId, IReadOnlyCollection<long> ids, bool spam, CancellationToken ct = default)
+        public Task<int> SetSpamAsync(long userId, IReadOnlyCollection<long> ids, bool spam, CancellationToken ct = default)
         {
-            var messages = await OwnedInbox(userId, ids).ToListAsync(ct);
-            foreach (var message in messages)
-            {
-                var labels = message.labels ?? new List<string>();
-                labels.RemoveAll(l => string.Equals(l, SpamLabel, StringComparison.OrdinalIgnoreCase));
-                if (spam)
-                {
-                    labels.Add(SpamLabel);
-                }
-
-                message.labels = labels;
-            }
-
-            await _db.SaveChangesAsync(ct);
-            return messages.Count;
+            return OwnedInbox(userId, ids).ExecuteUpdateAsync(s => s.SetProperty(i => i.isspam, spam), ct);
         }
 
         public async Task<DraftsBox> SaveDraftAsync(DraftsBox draft, CancellationToken ct = default)
@@ -336,9 +321,9 @@ namespace GPTMailServer.Data.Repositories
             return folder switch
             {
                 MailboxFolder.Trash => query.Where(i => i.istrash == true),
-                MailboxFolder.Spam => query.Where(i => i.istrash != true && i.labels != null && i.labels.Contains(SpamLabel)),
+                MailboxFolder.Spam => query.Where(i => i.istrash != true && i.isspam),
                 MailboxFolder.Starred => query.Where(i => i.istrash != true && i.isstarred),
-                _ => query.Where(i => i.istrash != true && (i.labels == null || !i.labels.Contains(SpamLabel)))
+                _ => query.Where(i => i.istrash != true && !i.isspam)
             };
         }
 

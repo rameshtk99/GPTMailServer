@@ -1,8 +1,8 @@
 using System.Threading.RateLimiting;
 using GPTMailServer.Controllers;
 using GPTMailServer.Data;
-using GPTMailServer.Data.Migrations;
 using GPTMailServer.Data.Repositories;
+using GPTMailServer.Infrastructure;
 using GPTMailServer.Options;
 using GPTMailServer.Services.Account;
 using GPTMailServer.Services.Delivery;
@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting.WindowsServices;
 
 namespace GPTMailServer
 {
@@ -20,11 +21,26 @@ namespace GPTMailServer
     {
         public static async Task Main(string[] args)
         {
-            var builder = WebApplication.CreateBuilder(args);
+            // As a Windows Service the working folder is System32, so content (and App_Data) is resolved from the app folder.
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+            {
+                Args = args,
+                ContentRootPath = WindowsServiceHelpers.IsWindowsService() ? AppContext.BaseDirectory : null
+            });
+
+            // No effect when started from a console; lets Windows Service Manager and systemd start, stop and log the app.
+            builder.Host.UseWindowsService(options => options.ServiceName = "GPTMailServer");
+            builder.Host.UseSystemd();
+
             ConfigureServices(builder);
 
             var app = builder.Build();
-            await MigrateDatabaseAsync(app);
+
+            var database = new Npgsql.NpgsqlConnectionStringBuilder(app.Configuration.GetConnectionString("DefaultConnection"));
+            app.Logger.LogInformation("Database: {Host}:{Port}/{Database} (user {User})", database.Host, database.Port, database.Database, database.Username);
+
+            // Creates the database if needed and applies EF Core migrations; safe on every start.
+            await app.RunMigrationsAsync();
             ConfigurePipeline(app);
 
             await app.RunAsync();
@@ -48,7 +64,9 @@ namespace GPTMailServer
             }
 
             services.AddDbContext<MailDbContext>(options =>
-                options.UseNpgsql(connectionString, npgsql => npgsql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)));
+                options.UseNpgsql(connectionString, npgsql => npgsql
+                    .MigrationsHistoryTable(MailDbContext.MigrationsHistoryTable)
+                    .UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)));
 
             services.AddMemoryCache();
             services.AddHttpContextAccessor();
@@ -138,13 +156,6 @@ namespace GPTMailServer
             {
                 options.MultipartBodyLengthLimit = 30 * 1024 * 1024;
             });
-        }
-
-        public static async Task MigrateDatabaseAsync(WebApplication app)
-        {
-            var connectionString = app.Configuration.GetConnectionString("DefaultConnection")!;
-            var migrator = new SchemaMigrator(connectionString, app.Services.GetRequiredService<ILogger<SchemaMigrator>>());
-            await migrator.MigrateAsync();
         }
 
         public static void ConfigurePipeline(WebApplication app)

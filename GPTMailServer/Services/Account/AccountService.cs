@@ -1,7 +1,5 @@
-using System.Globalization;
 using GPTMailServer.Data.Repositories;
 using GPTMailServer.Models.ViewModel;
-using GPTMailServer.Services.Mail;
 using GPTMailServer.Services.Security;
 using PhoneNumbers;
 using static GPTMailServer.Models.MailDbModel;
@@ -15,13 +13,11 @@ namespace GPTMailServer.Services.Account
         private static readonly PhoneNumberUtil PhoneUtil = PhoneNumberUtil.GetInstance();
 
         private readonly AccountRepository _accounts;
-        private readonly LocalDomainService _domains;
         private readonly ILogger<AccountService> _logger;
 
-        public AccountService(AccountRepository accounts, LocalDomainService domains, ILogger<AccountService> logger)
+        public AccountService(AccountRepository accounts, ILogger<AccountService> logger)
         {
             _accounts = accounts;
-            _domains = domains;
             _logger = logger;
         }
 
@@ -54,7 +50,8 @@ namespace GPTMailServer.Services.Account
         public async Task<RegisterResult> RegisterAsync(RegisterViewModel model, CancellationToken ct = default)
         {
             var domain = model.Domain.Trim().ToLowerInvariant();
-            if (!await _domains.IsLocalAsync(domain, ct))
+            var domainId = await _accounts.FindActiveDomainIdAsync(domain, ct);
+            if (domainId == null)
             {
                 return new RegisterResult(false, "Choose one of the listed domains.", null);
             }
@@ -93,7 +90,8 @@ namespace GPTMailServer.Services.Account
                 passwordhash = PasswordHasher.Hash(model.Password),
                 salt = PasswordHasher.ModernSaltMarker,
                 isactive = true,
-                isdelete = false
+                isdelete = false,
+                domainlistid = domainId.Value
             };
 
             try
@@ -109,10 +107,18 @@ namespace GPTMailServer.Services.Account
             return new RegisterResult(true, null, user);
         }
 
-        /// <summary>Accepts Nepali numbers with or without +977, and international numbers with a + prefix.</summary>
-        internal static bool TryParseMobile(string input, out decimal digits)
+        /// <summary>
+        /// Accepts Nepali numbers with or without +977, and international numbers with a + prefix,
+        /// and returns the number in E.164 form (for example +9779841000000).
+        /// </summary>
+        internal static bool TryParseMobile(string? input, out string e164)
         {
-            digits = 0;
+            e164 = string.Empty;
+            if (string.IsNullOrWhiteSpace(input))
+            {
+                return false;
+            }
+
             try
             {
                 var number = PhoneUtil.Parse(input, "NP");
@@ -121,9 +127,8 @@ namespace GPTMailServer.Services.Account
                     return false;
                 }
 
-                var national = number.NationalNumber.ToString(CultureInfo.InvariantCulture);
-                var value = number.CountryCode == 977 ? national : number.CountryCode.ToString(CultureInfo.InvariantCulture) + national;
-                return decimal.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out digits);
+                e164 = PhoneUtil.Format(number, PhoneNumberFormat.E164);
+                return true;
             }
             catch (NumberParseException)
             {

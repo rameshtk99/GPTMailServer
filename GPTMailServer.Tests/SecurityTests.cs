@@ -140,4 +140,26 @@ namespace GPTMailServer.Tests
         public T Get(string? name) => CurrentValue;
         public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
+
+    public class MobileNumberTests
+    {
+        [Theory]
+        [InlineData("9841000000", "+9779841000000")]
+        [InlineData("+977 984-1000000", "+9779841000000")]
+        [InlineData("+1 650 253 0000", "+16502530000")]
+        public void ValidNumbersAreStoredInInternationalForm(string input, string expected)
+        {
+            Assert.True(GPTMailServer.Services.Account.AccountService.TryParseMobile(input, out var e164));
+            Assert.Equal(expected, e164);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("12")]
+        [InlineData("not a number")]
+        public void InvalidNumbersAreRefused(string input)
+        {
+            Assert.False(GPTMailServer.Services.Account.AccountService.TryParseMobile(input, out _));
+        }
+    }
 }

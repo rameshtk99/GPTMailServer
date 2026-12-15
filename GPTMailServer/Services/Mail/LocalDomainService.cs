@@ -1,23 +1,22 @@
 using GPTMailServer.Data.Repositories;
-using GPTMailServer.Options;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Options;
 
 namespace GPTMailServer.Services.Mail
 {
-    /// <summary>The domains this server is the mail server for: SMTP:Domain plus the active rows of DomainList.</summary>
+    /// <summary>
+    /// The domains this server is the mail server for: the active rows of domainlist. SMTP:Domain and
+    /// SMTP:AdditionalDomains are added to that table at startup (see DatabaseMigrationExtensions).
+    /// </summary>
     public class LocalDomainService
     {
         private const string CacheKey = "local-mail-domains";
         private readonly AccountRepository _accounts;
         private readonly IMemoryCache _cache;
-        private readonly SmtpOptions _smtp;
 
-        public LocalDomainService(AccountRepository accounts, IMemoryCache cache, IOptions<SmtpOptions> smtp)
+        public LocalDomainService(AccountRepository accounts, IMemoryCache cache)
         {
             _accounts = accounts;
             _cache = cache;
-            _smtp = smtp.Value;
         }
 
         public async Task<IReadOnlyCollection<string>> GetDomainsAsync(CancellationToken ct = default)
@@ -28,11 +27,6 @@ namespace GPTMailServer.Services.Mail
             }
 
             var domains = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (!string.IsNullOrWhiteSpace(_smtp.Domain))
-            {
-                domains.Add(_smtp.Domain.Trim());
-            }
-
             foreach (var domain in await _accounts.GetActiveDomainsAsync(ct))
             {
                 if (!string.IsNullOrWhiteSpace(domain))
@@ -44,6 +38,9 @@ namespace GPTMailServer.Services.Mail
             _cache.Set(CacheKey, domains, TimeSpan.FromMinutes(1));
             return domains;
         }
+
+        /// <summary>Forgets the cached list, for example after a domain is added.</summary>
+        public void Invalidate() => _cache.Remove(CacheKey);
 
         public async Task<bool> IsLocalAsync(string domain, CancellationToken ct = default)
         {

@@ -70,7 +70,7 @@ namespace GPTMailServer.Services.Mail
             }
 
             var headers = message.headers ?? new Dictionary<string, string>();
-            var isSpam = message.labels?.Contains(MailboxRepository.SpamLabel, StringComparer.OrdinalIgnoreCase) == true;
+            var isSpam = message.isspam;
             return new MailDetailViewModel
             {
                 Kind = MailKind.Inbox,
