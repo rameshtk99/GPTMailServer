@@ -1,6 +1,7 @@
 using System.Net;
 using GPTMailServer.Data;
 using GPTMailServer.Data.Repositories;
+using GPTMailServer.Infrastructure;
 using GPTMailServer.Models.ViewModel;
 using GPTMailServer.Options;
 using GPTMailServer.Services.Account;
@@ -109,6 +110,45 @@ namespace GPTMailServer.Tests
         }
     }
 
+    public class SignUpFormRuleTests
+    {
+        private static bool Valid(object model, out List<System.ComponentModel.DataAnnotations.ValidationResult> errors)
+        {
+            errors = new();
+            return System.ComponentModel.DataAnnotations.Validator.TryValidateObject(
+                model, new System.ComponentModel.DataAnnotations.ValidationContext(model), errors, validateAllProperties: true);
+        }
+
+        private static RegisterViewModel Form(string user, string fullName = "Ram Sharma") => new()
+        {
+            FullName = fullName, Gender = "M", DateOfBirth = new DateOnly(1990, 1, 1), MobileNo = "9841000000",
+            UserName = user, Domain = "abc.com.np", Password = "Correct-horse-1", ConfirmPassword = "Correct-horse-1"
+        };
+
+        [Theory]
+        [InlineData("ram", true)]
+        [InlineData("ram.sharma", true)]
+        [InlineData("ram_sharma-2", true)]
+        [InlineData("ram--sharma", true)]
+        [InlineData("ram..sharma", false)]
+        [InlineData("a..b", false)]
+        [InlineData(".ram", false)]
+        [InlineData("ram.", false)]
+        public void UserNamesMustBeValidMailAddresses(string user, bool expected)
+        {
+            Assert.Equal(expected, Valid(Form(user), out _));
+            Assert.Equal(expected, Valid(new MailboxForm { FullName = "Ram Sharma", UserName = user, Password = "Correct-horse-1" }, out _));
+        }
+
+        [Fact]
+        public void FullNameLongerThanTheColumnIsRefusedWithAClearMessage()
+        {
+            Assert.True(Valid(Form("ram", new string('N', 100)), out _));
+            Assert.False(Valid(Form("ram", new string('N', 101)), out var errors));
+            Assert.Contains(errors, e => e.MemberNames.Contains(nameof(RegisterViewModel.FullName)) && e.ErrorMessage == "Use 2 to 100 characters.");
+        }
+    }
+
     /// <summary>Two clients, abc.com.np and bbc.com.np, set up through Master Settings on one server.</summary>
     public sealed class MasterSettingsTests : IAsyncLifetime
     {
@@ -139,6 +179,8 @@ namespace GPTMailServer.Tests
                 sp.GetRequiredService<IServiceScopeFactory>(),
                 sp.GetRequiredService<DkimKeyService>()));
             services.AddScoped<AccountRepository>();
+            services.AddSingleton<Microsoft.Extensions.Options.IOptionsMonitor<AdminOptions>>(
+                new StaticOptionsMonitor<AdminOptions>(new AdminOptions { Emails = new[] { "owner@abc.com.np", "Boss@abc.com.np" } }));
             services.AddScoped<AccountService>();
             services.AddScoped<LocalDomainService>();
             services.AddScoped<MasterSettingsRepository>();
@@ -266,18 +308,115 @@ namespace GPTMailServer.Tests
             Assert.Equal(DkimSignatureStatus.Pass, new DkimVerifier(new Resolver(publicKeys)).Verify(again, newHeader).Status);
         }
 
+        private static RegisterViewModel Person(string user, string domain, string? fullName = null) => new()
+        {
+            FullName = fullName ?? "Person " + user, Gender = "F", DateOfBirth = new DateOnly(1995, 5, 5), MobileNo = "9841000000",
+            UserName = user, Domain = domain, Password = "Correct-horse-1", ConfirmPassword = "Correct-horse-1"
+        };
+
+        private Task<RegisterResult> SignUp(string user, string domain) =>
+            RunAsync(sp => sp.GetRequiredService<AccountService>().RegisterAsync(Person(user, domain)));
+
+        [PostgresFact]
+        public async Task SignUpCannotTakeRoleNamesOrASecondAdminAddress()
+        {
+            var ids = await TwoClientsAsync(signUp: true);
+
+            // Role names stay with the domain owner, whatever the case.
+            foreach (var role in new[] { "postmaster", "Abuse", "hostmaster", "webmaster", "mailer-daemon", "no-reply", "noreply", "root" })
+            {
+                var refused = await SignUp(role, "abc.com.np");
+                Assert.False(refused.Success, role);
+                Assert.Equal("That user name is reserved. Try another.", refused.Error);
+            }
+
+            // The first listed admin may still sign up, so a new server can get its first admin.
+            var owner = await SignUp("owner", "abc.com.np");
+            Assert.True(owner.Success, owner.Error);
+
+            // Once an admin mailbox exists, nobody can sign up as another listed admin address.
+            var boss = await SignUp("boss", "abc.com.np");
+            Assert.False(boss.Success);
+            Assert.Equal("That user name is reserved. Try another.", boss.Error);
+
+            // Ordinary names are not affected, and an admin can still create a role mailbox.
+            Assert.True((await SignUp("hari", "abc.com.np")).Success);
+            Assert.True((await Settings(s => s.CreateMailboxAsync(ids.AbcDomain, Mailbox("postmaster"), Admin))).Success);
+            Assert.True((await Settings(s => s.CreateMailboxAsync(ids.AbcDomain, Mailbox("boss"), Admin))).Success);
+        }
+
+        [PostgresFact]
+        public async Task AnAdminPasswordResetEndsSessionsSignedInWithTheOldPassword()
+        {
+            var ids = await TwoClientsAsync();
+            var created = await Settings(s => s.CreateMailboxAsync(ids.AbcDomain, Mailbox("ram"), Admin));
+            Assert.True(created.Success, created.Error);
+
+            var user = await RunAsync(sp => sp.GetRequiredService<AccountService>().SignInAsync("ram@abc.com.np", "Correct-horse-1"));
+            var oldStamp = SessionStamp.For(user!.passwordhash);
+
+            Assert.True(await CookieStillValidAsync(created.Id, oldStamp));
+            Assert.True(await CookieStillValidAsync(created.Id, stamp: null)); // cookies from before this change keep working
+
+            Assert.True((await Settings(s => s.ResetPasswordAsync(ids.AbcDomain, created.Id, "Brand-new-pass-9", Admin))).Success);
+
+            Assert.False(await CookieStillValidAsync(created.Id, oldStamp));
+            var again = await RunAsync(sp => sp.GetRequiredService<AccountService>().SignInAsync("ram@abc.com.np", "Brand-new-pass-9"));
+            Assert.True(await CookieStillValidAsync(created.Id, SessionStamp.For(again!.passwordhash)));
+        }
+
+        /// <summary>Runs the cookie check the way the app does on each request, and says whether the sign-in survives.</summary>
+        private async Task<bool> CookieStillValidAsync(long userId, string? stamp)
+        {
+            await using var scope = _services.CreateAsyncScope();
+            var claims = new List<System.Security.Claims.Claim>
+            {
+                new(System.Security.Claims.ClaimTypes.NameIdentifier, userId.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            };
+            if (stamp != null)
+            {
+                claims.Add(new(SessionStamp.ClaimType, stamp));
+            }
+
+            var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(claims, "Cookies"));
+            var http = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = new SignOutCatcher(scope.ServiceProvider) };
+            var scheme = new Microsoft.AspNetCore.Authentication.AuthenticationScheme("Cookies", null, typeof(Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationHandler));
+            var ticket = new Microsoft.AspNetCore.Authentication.AuthenticationTicket(principal, "Cookies");
+            var context = new Microsoft.AspNetCore.Authentication.Cookies.CookieValidatePrincipalContext(
+                http, scheme, new Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions(), ticket);
+
+            await ActiveUserValidator.ValidateAsync(context);
+            return context.Principal != null;
+        }
+
+        /// <summary>Hands out the test services, plus an authentication service that accepts a sign-out.</summary>
+        private sealed class SignOutCatcher : IServiceProvider, Microsoft.AspNetCore.Authentication.IAuthenticationService
+        {
+            private readonly IServiceProvider _inner;
+
+            public SignOutCatcher(IServiceProvider inner) => _inner = inner;
+
+            public object? GetService(Type serviceType) =>
+                serviceType == typeof(Microsoft.AspNetCore.Authentication.IAuthenticationService) ? this : _inner.GetService(serviceType);
+
+            public Task<Microsoft.AspNetCore.Authentication.AuthenticateResult> AuthenticateAsync(Microsoft.AspNetCore.Http.HttpContext context, string? scheme) =>
+                Task.FromResult(Microsoft.AspNetCore.Authentication.AuthenticateResult.NoResult());
+
+            public Task ChallengeAsync(Microsoft.AspNetCore.Http.HttpContext context, string? scheme, Microsoft.AspNetCore.Authentication.AuthenticationProperties? properties) => Task.CompletedTask;
+
+            public Task ForbidAsync(Microsoft.AspNetCore.Http.HttpContext context, string? scheme, Microsoft.AspNetCore.Authentication.AuthenticationProperties? properties) => Task.CompletedTask;
+
+            public Task SignInAsync(Microsoft.AspNetCore.Http.HttpContext context, string? scheme, System.Security.Claims.ClaimsPrincipal principal, Microsoft.AspNetCore.Authentication.AuthenticationProperties? properties) => Task.CompletedTask;
+
+            public Task SignOutAsync(Microsoft.AspNetCore.Http.HttpContext context, string? scheme, Microsoft.AspNetCore.Authentication.AuthenticationProperties? properties) => Task.CompletedTask;
+        }
+
         [PostgresFact]
         public async Task SignUpFollowsEachDomainsSettings()
         {
             var ids = await TwoClientsAsync(signUp: true, maxUsers: 1);
             var listed = await RunAsync(sp => sp.GetRequiredService<AccountRepository>().GetSignUpDomainsAsync());
             Assert.Equal(new[] { "abc.com.np" }, listed); // bbc.com.np has sign-up off
-
-            RegisterViewModel Person(string user, string domain) => new()
-            {
-                FullName = "Person " + user, Gender = "F", DateOfBirth = new DateOnly(1995, 5, 5), MobileNo = "9841000000",
-                UserName = user, Domain = domain, Password = "Correct-horse-1", ConfirmPassword = "Correct-horse-1"
-            };
 
             var refused = await RunAsync(sp => sp.GetRequiredService<AccountService>().RegisterAsync(Person("hari", "bbc.com.np")));
             Assert.False(refused.Success);

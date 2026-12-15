@@ -36,6 +36,14 @@ namespace GPTMailServer.Data.Repositories
             return _db.MailUsers.AnyAsync(u => u.emailaddress == normalized, ct);
         }
 
+        /// <summary>True when any of the given (lower-case) addresses already has a mailbox that was not deleted.</summary>
+        public Task<bool> AnyMailboxExistsAsync(IReadOnlyCollection<string> emails, CancellationToken ct = default)
+        {
+            return emails.Count == 0
+                ? Task.FromResult(false)
+                : _db.MailUsers.AnyAsync(u => emails.Contains(u.emailaddress) && !u.isdelete, ct);
+        }
+
         /// <summary>Returns the id of an active domain, or null when the server does not host it.</summary>
         public Task<long?> FindActiveDomainIdAsync(string domain, CancellationToken ct = default)
         {
